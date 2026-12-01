@@ -669,3 +669,30 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 /* Foto auf der Spielerkarte */
 .ak-fifa-foto { width: 104px; height: 104px; padding: 0; object-fit: cover; object-position: center 30%;
   border: 3px solid rgba(255, 255, 255, .55); box-shadow: 0 6px 16px rgba(0, 0, 0, .22); background: rgba(255, 255, 255, .28); }
+
+/* Callcenter */
+.ak-cc-tage { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.ak-cc-tage strong { font-size: 1.1rem; display: inline-flex; align-items: center; gap: 8px; }
+.ak-cc-warnung { border-color: rgba(var(--err-rgb), .4); background: var(--err-soft); }
+.ak-cc-warnung h2 { display: flex; align-items: center; gap: 8px; color: var(--err-text); }
+.ak-cc-warnung h2 svg { width: 20px; height: 20px; }
+.ak-cc-warnung ul { display: grid; gap: 6px; margin-top: 10px; font-size: .92rem; color: var(--txt-2); }
+.ak-cc-liste td small { display: block; color: var(--txt-3); font-size: .78rem; margin-top: 2px; }
+.ak-cc-liste td small.ak-tag { display: inline-flex; margin-top: 4px; }
+.ak-cc-abgesagt td { opacity: .55; }
+.ak-cc-haken { width: 22px; height: 22px; accent-color: var(--ok); cursor: pointer; }
+.ak-cc-kalender td { vertical-align: top; min-width: 150px; }
+.ak-cc-aktiv td { background: var(--brass-soft); }
+.ak-cc-termin { padding: 6px 8px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line); font-size: .84rem; margin-bottom: 4px; }
+.ak-cc-termin small { display: block; color: var(--txt-3); font-size: .74rem; }
+.ak-cc-termin.abgesagt { opacity: .5; text-decoration: line-through; }
+.ak-cc-fahrt { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 700; color: var(--txt-3); margin: 0 0 4px 6px; }
+.ak-cc-fahrt svg { width: 13px; height: 13px; }
+.ak-cc-fahrt.zu-weit { color: var(--err); }
+
+/* Routen */
+.ak-rt-karte { height: min(62vh, 560px); border-radius: var(--radius); overflow: hidden; margin-top: 12px; border: 1px solid var(--line); z-index: 0; }
+.ak-rt-stunden { display: grid; gap: 6px; }
+.ak-rt-stunden div { display: grid; grid-template-columns: 64px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: .88rem; }
+.ak-rt-stunden b { text-align: right; font-variant-numeric: tabular-nums; }
+.ak-cc-tage .select { width: auto; flex: 1 1 220px; max-width: 360px; }
