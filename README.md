@@ -174,7 +174,7 @@ Wichmann, Nico Sandhaas – änderbar unten auf der Seite):
   und **An Verkauf übertragen** (Tabelle `termin_status`).
 * **Kalender** der nächsten 7 Tage je Berater mit Fahrzeit zwischen den Terminen.
 * **Fahrzeit-Prüfung** (stündlich): benachbarte Termine eines Beraters am selben Tag;
-  über 30 Min. Fahrt oder bei Überschneidung kommt eine Meldung. Koordinaten aus der
+  über 45 Min. Fahrt oder bei Überschneidung kommt eine Meldung. Koordinaten aus der
   eigenen PLZ-Tabelle `plz_orte` (GeoNames, CC BY 4.0; einmal geladen mit Modus
   `plz_laden`), Fahrzeit über den öffentlichen OSRM-Routendienst, ersatzweise geschätzt
   aus der Luftlinie. Es wird keine Kundenadresse an fremde Dienste geschickt.

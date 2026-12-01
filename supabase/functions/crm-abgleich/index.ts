@@ -203,7 +203,7 @@ async function tuerenAbgleichen(token: string, zuordnung: Map<string, string>, p
 
 // ---------- Termine (Kalender) ----------
 const STANDARD_BERATER = ['Biagio Tarantini', 'Stefan Pezzarossa', 'Marvin Wichmann', 'Nico Sandhaas'];
-const MAX_FAHRMINUTEN = 30;
+const MAX_FAHRMINUTEN = 45;
 let START = Date.now();
 const restSekunden = () => 135 - (Date.now() - START) / 1000;   // Supabase bricht nach 150 s ab
 
@@ -400,7 +400,7 @@ async function termineAbgleichen(token: string, vorhandeneLeads?: any[]) {
         zeile.luftlinie_km = Math.round(luftlinieKm(ka, kb) * 10) / 10;
         zeile.minuten = await fahrminuten(ka, kb);
         geprueft++;
-        if (zeile.minuten > MAX_FAHRMINUTEN && await einmalig(`fahrt-${schluessel}-${zeile.minuten > 45 ? 'x' : 'y'}`)) {
+        if (zeile.minuten > MAX_FAHRMINUTEN && await einmalig(`fahrt45-${schluessel}`)) {
           warnungen++;
           const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
           await db('meldungen', { methode: 'POST', daten: { art: 'fahrzeit', text:

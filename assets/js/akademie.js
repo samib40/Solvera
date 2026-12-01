@@ -1699,7 +1699,7 @@
      ADMIN – Callcenter: Termine der Berater, Anrufliste, Fahrzeiten
      ======================================================================= */
   var CC = { daten: null, status: {}, fahrten: [], tag: null, laedt: false, fehler: '', geladenAm: null };
-  var MAX_FAHRT = 30;
+  var MAX_FAHRT = 45;
 
   function tagPlus(iso, n) { var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoVon(d); }
 
