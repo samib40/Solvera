@@ -1796,13 +1796,13 @@
       .sort(function (a, b) { return (a.zeit + a.berater).localeCompare(b.zeit + b.berater); });
     var aktiv = amTag.filter(function (t) { return t.status !== 'abgesagt'; });
     var angerufen = aktiv.filter(function (t) { return (CC.status[String(t.id)] || {}).angerufen; }).length;
-    var uebertragen = aktiv.filter(function (t) { return (CC.status[String(t.id)] || {}).uebertragen; }).length;
+    var uebertragen = aktiv.filter(function (t) { return t.uebertragen_am; }).length;
     var warn = ccWarnungen(tag);
     var tagName = new Date(tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
     var morgen = tagPlus(heuteIso(), 1);
 
     var html = '<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Callcenter</h1>' +
-      '<p>Termine von ' + esc((CC.daten && CC.daten.berater || []).join(', ') || 'den Beratern') + '. Am Vortag anrufen, danach im CRM „An Verkauf übertragen“ und hier abhaken.</p></div>' +
+      '<p>Termine von ' + esc((CC.daten && CC.daten.berater || []).join(', ') || 'den Beratern') + '. Am Vortag anrufen und im CRM „An Verkauf übertragen“ drücken – die Übertragung wird automatisch aus dem CRM-Verlauf erkannt.</p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="cc-neu"' + (CC.laedt ? ' disabled' : '') + '>' + ico('laden') + (CC.laedt ? 'Lädt …' : 'Aktualisieren') + '</button></div>';
 
     if (CC.fehler) html += '<div class="ak-hinweis" style="margin-bottom:18px"><strong>Fehler:</strong> ' + esc(CC.fehler) + '</div>';
@@ -1837,7 +1837,8 @@
             '<td>' + esc([t.plz, t.ort].filter(Boolean).join(' ')) + (t.strasse ? '<small>' + esc(t.strasse) + '</small>' : '') + '</td>' +
             '<td>' + esc(t.art || '') + '</td>' +
             '<td>' + (abgesagt ? '' : '<input type="checkbox" class="ak-cc-haken" data-cc-feld="angerufen" data-id="' + esc(t.id) + '" aria-label="Angerufen"' + (st.angerufen ? ' checked' : '') + '>') + '</td>' +
-            '<td>' + (abgesagt ? '' : '<input type="checkbox" class="ak-cc-haken" data-cc-feld="uebertragen" data-id="' + esc(t.id) + '" aria-label="An Verkauf übertragen"' + (st.uebertragen ? ' checked' : '') + '>') + '</td></tr>';
+            '<td>' + (abgesagt ? '' : t.uebertragen_am ? '<span class="ak-tag ok" title="laut CRM-Verlauf">' + ico('haken') + new Date(t.uebertragen_am).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' Uhr</span>'
+              : t.datum < heuteIso() ? '<span class="muted">–</span>' : '<span class="ak-tag warn">noch offen</span>') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="ak-leer">An diesem Tag hat keiner der Berater einen Termin.</p>') + '</section>';
 
     // Kalender: nächste 7 Tage, je Berater

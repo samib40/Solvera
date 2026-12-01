@@ -563,7 +563,8 @@
           var nm = namen[(n++) % namen.length], o = orte[(t + bi + k * 2) % orte.length];
           var e = { id: ++id, datum: tag(t), zeit: zeiten[k], dauer: 90, berater: be, art: k === 0 && t % 2 ? 'Telefonat' : 'Ersttermin', status: (t === 2 && k === 1) ? 'abgesagt' : 'geplant',
                     absagegrund: (t === 2 && k === 1) ? 'Kunde verhindert' : '', vorname: nm[0], nachname: nm[1], telefon: '0721 ' + (400000 + id), mobil: '0170 ' + (1000000 + id),
-                    strasse: 'Musterstraße ' + (k + 3), plz: o[0], ort: o[1], lead: 'L-' + id };
+                    strasse: 'Musterstraße ' + (k + 3), plz: o[0], ort: o[1], lead: 'L-' + id,
+                    uebertragen_am: t <= 1 && (t === 0 || k !== 1) ? new Date(Date.now() - (3 - k) * 3600000).toISOString() : null };
           termine.push(e);
           if (vorher && e.status !== 'abgesagt') fahrten.push({ schluessel: vorher.id + '-' + e.id, berater: be, datum: e.datum, von_zeit: vorher.zeit, bis_zeit: e.zeit,
             von_ort: vorher.plz + ' ' + vorher.ort, bis_ort: e.plz + ' ' + e.ort, minuten: vorher.ort === e.ort ? 0 : 18 + ((t + bi + k) * 9) % 40 });
