@@ -657,3 +657,9 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-gruende b { font-variant-numeric: tabular-nums; }
 .ak-gruende small { color: var(--txt-3); font-variant-numeric: tabular-nums; min-width: 3.4em; text-align: right; }
 .ak-kz-tueren { display: block; font-size: .82rem; font-weight: 700; color: var(--txt-3); margin-top: 2px; }
+
+/* Drei Hauptzahlen je Kachel: Türen, geschrieben, nicht angetroffen */
+.ak-kz-drei { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.ak-kz-drei div { display: grid; gap: 2px; }
+.ak-kz-drei b { font-size: 1.7rem; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.ak-kz-drei span { font-size: .74rem; font-weight: 700; color: var(--txt-3); line-height: 1.25; }
