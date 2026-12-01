@@ -171,16 +171,18 @@ Wichmann, Nico Sandhaas – änderbar unten auf der Seite):
 
 * **Anrufliste** je Tag (Standard: morgen) mit Uhrzeit, Berater, Vor- und Nachname des
   Kunden, Telefon/Mobil (antippbar), Ort, Terminart und Status. Häkchen **Angerufen**
-  und **An Verkauf übertragen** (Tabelle `termin_status`).
+  (Tabelle `termin_status`). **An Verkauf übertragen** wird automatisch erkannt: aus dem
+  Lead-Verlauf im CRM (`/api/leads/{id}/activity/`, Eintrag „Lead an das Verkaufs-CRM
+  übertragen“) mit Uhrzeit.
 * **Kalender** der nächsten 7 Tage je Berater mit Fahrzeit zwischen den Terminen.
 * **Fahrzeit-Prüfung** (stündlich): benachbarte Termine eines Beraters am selben Tag;
   über 45 Min. Fahrt oder bei Überschneidung kommt eine Meldung. Koordinaten aus der
   eigenen PLZ-Tabelle `plz_orte` (GeoNames, CC BY 4.0; einmal geladen mit Modus
   `plz_laden`), Fahrzeit über den öffentlichen OSRM-Routendienst, ersatzweise geschätzt
   aus der Luftlinie. Es wird keine Kundenadresse an fremde Dienste geschickt.
-* **Abend-Erinnerung** ab 18 Uhr: alle Termine für morgen, die noch nicht als „an
-  Verkauf übertragen“ abgehakt sind. Ob im CRM tatsächlich übertragen wurde, ist über
-  die Schnittstelle nicht erkennbar – deshalb das Häkchen.
+* **Abend-Erinnerung** ab 18 Uhr: alle Termine für morgen, die laut CRM-Verlauf noch
+  nicht an das Verkaufs-CRM übertragen sind (Meldung im Leitstand). Abfrage für einen Tag
+  ohne Kundendaten: Modus `uebertragen` mit `"tag": "JJJJ-MM-TT"`.
 
 Kundendaten werden nicht in der Akademie gespeichert, sondern beim Öffnen der Seite
 live aus dem CRM geladen (Edge Function, Modus `callcenter`, nur für Admins).

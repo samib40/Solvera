@@ -18,6 +18,7 @@
 //                             Gebietsplanung als Routenpunkte (Zeit, Koordinaten,
 //                             Status, wer) – ohne Adresse, Löschung nach 30 Tagen
 //    { "modus": "callcenter", "von": "JJJJ-MM-TT", "bis": "…" }
+//    { "modus": "uebertragen", "tag": "JJJJ-MM-TT" }   an Verkauf übertragen? (Standard: morgen)
 //                             Termine der Berater mit Kundendaten (nur Admin,
 //                             live aus dem CRM, wird nicht gespeichert)
 //    { "tage": 90 }           Zeitraum, Standard 90 Tage
@@ -226,6 +227,27 @@ async function termineHolen(token: string, von: string, bis: string): Promise<an
   return alle.filter((t) => { const d = String(t.scheduled_at || '').slice(0, 10); return d >= von && d <= bis; });
 }
 
+/* Wann wurde ein Lead an das Verkaufs-CRM übertragen? Steht nur im Verlauf
+   (/leads/{id}/activity/) als Eintrag „Lead an das Verkaufs-CRM übertragen“. */
+async function uebertragungen(token: string, leadIds: any[]): Promise<Map<string, string | null>> {
+  const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const ids = [...new Set(leadIds.filter(Boolean).map(String))];
+  const karte = new Map<string, string | null>();
+  for (let i = 0; i < ids.length; i += 8) {
+    await Promise.all(ids.slice(i, i + 8).map(async (id) => {
+      try {
+        const r = await fetch(`${CRM}/api/leads/${id}/activity/`, { headers: kopf });
+        if (!r.ok) return;
+        const l = listeAus(await r.json());
+        const z = l.filter((e: any) => /verkaufs-crm.{0,5}übertragen/i.test(String(e?.detail || '') + ' ' + String(e?.title || '')))
+          .map((e: any) => String(e.at)).sort().pop();
+        karte.set(id, z || null);
+      } catch { /* ohne Ergebnis */ }
+    }));
+  }
+  return karte;
+}
+
 /* Termin-Zeit in Berliner Ortszeit (das CRM liefert ISO mit Zeitzone) */
 function ortszeit(iso: string): { datum: string; zeit: string } {
   const d = new Date(iso);
@@ -357,16 +379,15 @@ async function termineAbgleichen(token: string, vorhandeneLeads?: any[]) {
     const morgen = berlinDatum(Date.now() + 86400000);
     const morgenTermine = termine.filter((t) => ortszeit(t.scheduled_at).datum === morgen);
     if (morgenTermine.length) {
-      const st = await db(`termin_status?select=termin_id,uebertragen&termin_id=in.(${morgenTermine.map((t) => t.id).join(',')})`);
-      const fertig = new Set(st.filter((x: any) => x.uebertragen).map((x: any) => String(x.termin_id)));
-      const offen = morgenTermine.filter((t) => !fertig.has(String(t.id)));
+      const ue = await uebertragungen(token, morgenTermine.map((t) => t.lead_id));
+      const offen = morgenTermine.filter((t) => !ue.get(String(t.lead_id)));
       if (offen.length && await einmalig(`erinnerung-${morgen}`)) {
         erinnert = true;
         const proBerater: Record<string, number> = {};
         offen.forEach((t) => { proBerater[t.assigned_to_name] = (proBerater[t.assigned_to_name] || 0) + 1; });
         await db('meldungen', { methode: 'POST', daten: { art: 'erinnerung', text:
-          `Erinnerung: ${offen.length} Termin${offen.length === 1 ? '' : 'e'} für morgen noch nicht als „an Verkauf übertragen“ abgehakt (` +
-          Object.entries(proBerater).map(([n, z]) => `${n} ${z}`).join(', ') + '). Bitte im CRM übertragen und im Callcenter abhaken.' } });
+          `Erinnerung: ${offen.length} Termin${offen.length === 1 ? '' : 'e'} für morgen noch nicht an das Verkaufs-CRM übertragen (` +
+          Object.entries(proBerater).map(([n, z]) => `${n} ${z}`).join(', ') + '). Bitte im CRM „An Verkauf übertragen“ drücken.' } });
       }
     }
   }
@@ -420,6 +441,8 @@ async function callcenterDaten(token: string, von: string, bis: string) {
   const istBerater = (n: string) => berater.some((b) => klein(b) === klein(n || ''));
   const termine = (await termineHolen(token, von, bis)).filter((t) => istBerater(t.assigned_to_name));
   const leads = await leadsZuTerminen(token, termine);
+  const heute = berlinDatum(Date.now());
+  const ue = await uebertragungen(token, termine.filter((t) => t.status !== 'abgesagt' && ortszeit(t.scheduled_at).datum >= heute).map((t) => t.lead_id));
   return {
     berater, von, bis,
     termine: termine.map((t) => {
@@ -430,6 +453,7 @@ async function callcenterDaten(token: string, von: string, bis: string) {
         art: t.appointment_type_display || t.appointment_type, status: t.status, absagegrund: t.cancel_reason_label || '',
         vorname: l.first_name || '', nachname: l.last_name || '', telefon: l.phone || '', mobil: l.mobile_number || '',
         strasse: l.address_line1 || '', plz: l.zip_code || '', ort: l.city || '', lead: t.lead_readable_id || '',
+        uebertragen_am: ue.get(String(t.lead_id)) || null,
       };
     }).sort((a, b) => (a.datum + a.zeit).localeCompare(b.datum + b.zeit)),
   };
@@ -544,36 +568,16 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'routen', ...(await routenAbgleichen(token)) });
     }
 
-    if (body.modus === 'felder') {
-      // Diagnose: welche Felder haben Termine/Leads für einen Tag (keine Kundendaten)
+    if (body.modus === 'uebertragen') {
+      // Für einen Tag: welche Termine sind an das Verkaufs-CRM übertragen (ohne Kundendaten)
       const tag = /^\d{4}-\d{2}-\d{2}$/.test(body.tag || '') ? body.tag : berlinDatum(Date.now() + 86400000);
       const berater = await beraterListe();
-      const termine = (await termineHolen(token, tag, tag)).filter((t) => berater.some((b) => klein(b) === klein(t.assigned_to_name || '')));
-      const geheim = /name|phone|mobil|mail|address|street|zip|city|note|comment|description|lat|lng|longitude|latitude|iban|birth/i;
-      const profil = (liste: any[]) => {
-        const o: any = {};
-        liste.forEach((x) => Object.entries(x || {}).forEach(([k, v]) => {
-          const f = o[k] = o[k] || { typ: typeof v, werte: {} as any };
-          if (geheim.test(k) && !/status|type|display|assigned|created_by|transfer|sales|verkauf/i.test(k)) { f.werte = '(ausgeblendet)'; return; }
-          if (typeof f.werte === 'object') { const w = typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 60); f.werte[w] = (f.werte[w] || 0) + 1; }
-        }));
-        Object.values(o).forEach((f: any) => { if (typeof f.werte === 'object' && Object.keys(f.werte).length > 12) f.werte = Object.keys(f.werte).length + ' verschiedene'; });
-        return o;
-      };
-      const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
-      const leadDetails: any[] = []; const pfade: any = {};
-      for (const t of termine.slice(0, 15)) {
-        const r = await fetch(`${CRM}/api/leads/${t.lead_id}/`, { headers: kopf });
-        if (r.ok) { const j = await r.json(); leadDetails.push(j?.data || j); }
-      }
-      const t0 = termine[0];
-      if (t0) for (const pf of [`appointments/${t0.id}/`, `leads/${t0.lead_id}/history/`, `leads/${t0.lead_id}/activities/`, `leads/${t0.lead_id}/timeline/`, `leads/${t0.lead_id}/events/`, `leads/${t0.lead_id}/logs/`, `leads/${t0.lead_id}/audit/`, `leads/${t0.lead_id}/transfers/`, `sales/`, `transfers/`]) {
-        const r = await fetch(`${CRM}/api/${pf}`, { headers: kopf });
-        let keys: any = null; try { const j = await r.json(); const l = Array.isArray(j) ? j : (j.results || j.data || j); keys = Array.isArray(l) ? profil(l.slice(0, 50)) : Object.keys(l || {}); } catch (_) {}
-        pfade[pf.replace(/\d+/g, '{id}')] = { status: r.status, felder: keys };
-      }
-      const termin0Detail = pfade['appointments/{id}/'];
-      return antwort({ ok: true, modus: 'felder', tag, anzahl: termine.length, termine: profil(termine), leads: profil(leadDetails), pfade, termin0Detail: !!termin0Detail });
+      const termine = (await termineHolen(token, tag, tag))
+        .filter((t) => t.status !== 'abgesagt' && berater.some((b) => klein(b) === klein(t.assigned_to_name || '')));
+      const ue = await uebertragungen(token, termine.map((t) => t.lead_id));
+      return antwort({ ok: true, modus: 'uebertragen', tag, termine: termine.map((t) => ({
+        termin: t.id, zeit: ortszeit(t.scheduled_at).zeit, berater: t.assigned_to_name, lead: t.lead_readable_id,
+        uebertragen_am: ue.get(String(t.lead_id)) || null })).sort((a, b) => a.zeit.localeCompare(b.zeit)) });
     }
 
     if (body.modus === 'plz_laden') {
