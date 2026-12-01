@@ -696,3 +696,20 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-rt-stunden div { display: grid; grid-template-columns: 64px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: .88rem; }
 .ak-rt-stunden b { text-align: right; font-variant-numeric: tabular-nums; }
 .ak-cc-tage .select { width: auto; flex: 1 1 220px; max-width: 360px; }
+
+/* Leitstand */
+.ak-ls-liste { display: grid; gap: 10px; }
+.ak-ls-meldung { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); }
+.ak-ls-meldung.fahrzeit { border-color: rgba(var(--err-rgb), .35); background: var(--err-soft); }
+.ak-ls-meldung.feierabend { border-color: var(--brass-line); background: var(--brass-soft); }
+.ak-ls-meldung .ak-symbol { width: 36px; height: 36px; border-radius: 10px; }
+.ak-ls-meldung .ak-symbol svg { width: 18px; height: 18px; }
+.ak-ls-meldung .txt { flex: 1; min-width: 0; }
+.ak-ls-meldung .txt small { font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--txt-3); }
+.ak-ls-meldung .txt p { font-size: .92rem; color: var(--txt); margin-top: 2px; }
+.ak-ls-meldung .btn { flex: none; }
+.ak-ls-team { display: grid; gap: 8px; }
+.ak-ls-team li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ak-ls-team li:last-child { border-bottom: 0; }
+.ak-ls-team small { display: block; font-size: .8rem; color: var(--txt-3); margin-top: 2px; }
+@media (max-width: 640px) { .ak-ls-meldung { flex-wrap: wrap; } .ak-ls-meldung .txt { flex: 1 1 calc(100% - 48px); } .ak-ls-meldung .btn { margin-left: 48px; } }

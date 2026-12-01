@@ -248,6 +248,9 @@
       meldungenGelesen: function () {
         return db('meldungen?gelesen=eq.false', { methode: 'PATCH', daten: { gelesen: true } });
       },
+      meldungGelesen: function (id) {
+        return db('meldungen?id=eq.' + id, { methode: 'PATCH', daten: { gelesen: true } });
+      },
       profilStatus: function (id, status) {
         return db('profile?id=eq.' + id, { methode: 'PATCH', daten: { status: status }, kopf: hinterlegen() });
       },
@@ -484,6 +487,10 @@
         { mitteilung_id: mitteilungen[0].id, nutzer_id: beispiele[0].id, gelesen_am: vor(0, 1), antwort: '' },
         { mitteilung_id: mitteilungen[1].id, nutzer_id: beispiele[0].id, gelesen_am: vor(0, 20), antwort: '12/345/67890 – liebe Grüße, Lena' }
       ];
+      M.unshift({ id: 9001, art: 'fahrzeit', nutzer_id: null, inhalt_id: null, gelesen: false, erstellt_am: vor(0, 2),
+                  text: 'Fahrzeit-Warnung Biagio Tarantini, Mi., 03.12.: 15:00 Uhr (55129 Mainz) → 17:00 Uhr (76228 Karlsruhe) ca. 87 Min. Fahrt – mehr als 45 Min.' });
+      M.unshift({ id: 9002, art: 'feierabend', nutzer_id: beispiele[1].id, inhalt_id: null, gelesen: false, erstellt_am: vor(0, 1),
+                  text: 'Tom Probe hat wohl Feierabend gemacht: seit 14:05 Uhr kein Haus mehr angeklickt (heute 61 Häuser, ab 09:40 Uhr).' });
       M.unshift({ id: M.length + 1, art: 'antwort', nutzer_id: beispiele[0].id, inhalt_id: mitteilungen[1].id, gelesen: false,
                   text: 'Lena Beispiel hat auf „Bitte Steuernummer schicken“ geantwortet: 12/345/67890 – liebe Grüße, Lena', erstellt_am: vor(0, 20) });
 
@@ -699,6 +706,9 @@
       meldungen: async function () { mussAdmin(); return kopie(laden().meldungen); },
       meldungenGelesen: async function () {
         mussAdmin(); laden().meldungen.forEach(function (m) { m.gelesen = true; }); sichern();
+      },
+      meldungGelesen: async function (id) {
+        mussAdmin(); laden().meldungen.forEach(function (m) { if (String(m.id) === String(id)) m.gelesen = true; }); sichern();
       },
       profilStatus: async function (id, status) {
         mussAdmin();

@@ -499,9 +499,32 @@ async function routenAbgleichen(token: string) {
       daten: { gebiet_id: g.id, by_status: g?.progress?.by_status || {}, erfasst_am: new Date().toISOString() }, prefer: 'resolution=merge-duplicates' });
     gebieteGeaendert++; if (erstkontakt) neueGebiete++;
   }
+  // Feierabend-Erkennung: heute schon geklingelt, seit 2 Stunden kein Haus mehr
+  const feierabend: string[] = [];
+  const heute = berlinDatum(Date.now());
+  const heutePunkte = (await db(`route_punkte?select=crm_name,nutzer_id,zeit&zeit=gte.${new Date(Date.now() - 20 * 3600000).toISOString()}&order=zeit.asc&limit=20000`))
+    .filter((x: any) => berlinDatum(new Date(x.zeit).getTime()) === heute);
+  const proPerson = new Map<string, { name: string; nutzer: string | null; anzahl: number; letzte: string; erste: string }>();
+  for (const x of heutePunkte) {
+    const k = x.nutzer_id || x.crm_name;
+    const z = proPerson.get(k) || { name: x.crm_name, nutzer: x.nutzer_id, anzahl: 0, letzte: x.zeit, erste: x.zeit };
+    z.anzahl++; if (x.zeit > z.letzte) z.letzte = x.zeit;
+    proPerson.set(k, z);
+  }
+  for (const z of proPerson.values()) {
+    const minuten = (Date.now() - new Date(z.letzte).getTime()) / 60000;
+    if (minuten < 120 || z.anzahl < 5) continue;
+    if (await einmalig(`feierabend-${klein(z.name)}-${z.letzte}`)) {
+      const uhr = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
+      await db('meldungen', { methode: 'POST', daten: { art: 'feierabend', nutzer_id: z.nutzer, text:
+        `${z.name} hat wohl Feierabend gemacht: seit ${uhr(z.letzte)} Uhr kein Haus mehr angeklickt (heute ${z.anzahl} Häuser, ab ${uhr(z.erste)} Uhr).` } });
+      feierabend.push(z.name);
+    }
+  }
+
   // Datensparsamkeit: Routenpunkte nach 30 Tagen löschen
   await db(`route_punkte?zeit=lt.${new Date(Date.now() - 30 * 86400000).toISOString()}`, { methode: 'DELETE' });
-  return { gebiete: gebiete.length, gebieteGeaendert, neueGebiete, punkte, details, offen };
+  return { gebiete: gebiete.length, gebieteGeaendert, neueGebiete, punkte, details, offen, feierabend };
 }
 
 // ---------- Ablauf ----------

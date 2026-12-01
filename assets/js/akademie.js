@@ -467,7 +467,64 @@
   /* =======================================================================
      ANSICHTEN – Partner
      ======================================================================= */
+  /* ---------- Leitstand: Startseite für Admins ---------- */
+  var LS = { punkte: null, laedt: false };
+  var WICHTIG = ['fahrzeit', 'feierabend', 'erinnerung'];
+  function vLeitstand() {
+    if (LS.punkte === null && !LS.laedt && !S.erweiterungFehlt) {
+      LS.laedt = true;
+      var von = new Date(heuteIso() + 'T00:00:00');
+      D.routenPunkte(von.toISOString(), new Date(von.getTime() + 86400000).toISOString())
+        .then(function (r) { LS.punkte = r || []; }).catch(function () { LS.punkte = []; })
+        .then(function () { LS.laedt = false; if ((pfad()[0] || '') === '') vLeitstand(); });
+    }
+    var stunde = new Date().getHours();
+    var gruss = stunde < 11 ? 'Guten Morgen' : stunde < 18 ? 'Hallo' : 'Guten Abend';
+    var wichtig = S.meldungen.filter(function (m) { return WICHTIG.indexOf(m.art) !== -1 && !m.gelesen; });
+    var sonstige = S.meldungen.filter(function (m) { return WICHTIG.indexOf(m.art) === -1 && !m.gelesen; }).length;
+    var sym = { fahrzeit: 'auto', feierabend: 'uhr', erinnerung: 'telefon' };
+    var titel = { fahrzeit: 'Fahrzeit / Überschneidung', feierabend: 'Feierabend?', erinnerung: 'Callcenter' };
+
+    // Team heute aus den Routenpunkten
+    var team = {};
+    (LS.punkte || []).forEach(function (x) {
+      var k = x.nutzer_id || ('crm:' + x.crm_name);
+      var t = team[k] = team[k] || { name: rtName(x), anzahl: 0, erste: x.zeit, letzte: x.zeit, nicht: 0 };
+      t.anzahl++; if (x.zeit > t.letzte) t.letzte = x.zeit; if (x.zeit < t.erste) t.erste = x.zeit;
+      if (x.status === 'niemand_erreicht') t.nicht++;
+    });
+    var zeilen = Object.keys(team).map(function (k) { return Object.assign({ k: k }, team[k]); })
+      .sort(function (a, b) { return b.letzte.localeCompare(a.letzte); });
+    var zustand = function (t) {
+      var m = (Date.now() - new Date(t.letzte).getTime()) / 60000;
+      return m < 20 ? ['ok', 'aktiv'] : m < 120 ? ['warn', 'Pause seit ' + Math.round(m) + ' Min.'] : ['err', 'Feierabend?'];
+    };
+
+    setzen('<section class="ak-hallo"><span class="eyebrow">Leitstand</span><h1>' + gruss + ', ' + esc(S.profil.vorname || name(S.profil)) + '</h1>' +
+      '<p>' + (wichtig.length ? wichtig.length + ' wichtige Meldung' + (wichtig.length === 1 ? '' : 'en') + ' offen.' : 'Keine wichtigen Meldungen offen.') +
+      (zeilen.length ? ' Heute unterwegs: ' + zeilen.length + ' Mitarbeiter, ' + fmt(zeilen.reduce(function (a, t) { return a + t.anzahl; }, 0)) + ' Häuser.' : '') + '</p></section>' +
+
+      '<div class="ak-raster"><section class="ak-karte"><div class="ak-karte-kopf"><h2>Wichtige Meldungen</h2>' +
+      (sonstige ? '<a href="#/admin/meldungen">' + sonstige + ' weitere</a>' : '<a href="#/admin/meldungen">Alle Meldungen</a>') + '</div>' +
+      (wichtig.length ? '<div class="ak-ls-liste">' + wichtig.map(function (m) {
+        return '<div class="ak-ls-meldung ' + m.art + '"><span class="ak-symbol">' + ico(sym[m.art] || 'glocke') + '</span>' +
+          '<div class="txt"><small>' + titel[m.art] + ' · ' + relativ(m.erstellt_am) + '</small><p>' + esc(m.text) + '</p></div>' +
+          '<button class="btn btn-ghost btn-sm" type="button" data-aktion="meldung-erledigt" data-id="' + esc(m.id) + '">' + ico('haken') + 'Erledigt</button></div>';
+      }).join('') + '</div>' : '<p class="ak-leer">Alles ruhig. Fahrzeit-Warnungen, Callcenter-Erinnerungen und „Feierabend“-Hinweise erscheinen hier.</p>') + '</section>' +
+
+      '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Team heute</h2><a href="#/admin/routen">Routen</a></div>' +
+      (LS.punkte === null ? '<p class="ak-leer">Wird geladen …</p>' : zeilen.length ? '<ul class="ak-ls-team">' + zeilen.map(function (t) {
+        var z = zustand(t);
+        return '<li><div><strong>' + esc(t.name) + '</strong><small>' + fmt(t.anzahl) + ' Häuser · ' + rtUhr(t.erste) + '–' + rtUhr(t.letzte) + ' Uhr · ' + fmt(t.nicht) + ' nicht angetroffen</small></div>' +
+          '<span class="ak-tag ' + z[0] + '">' + z[1] + '</span></li>';
+      }).join('') + '</ul>' : '<p class="ak-leer">Heute hat noch niemand ein Haus in der Gebietsplanung angeklickt.</p>') +
+      '<div class="ak-knoepfe"><a class="btn btn-ghost btn-sm" href="#/admin/callcenter">' + ico('telefon') + 'Callcenter</a><a class="btn btn-ghost btn-sm" href="#/admin/team">' + ico('pokal') + 'Team-Leistung</a></div>' +
+      '</section></div>');
+  }
+  function rtUhr(iso) { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
+
   function vUebersicht() {
+    if (istAdmin()) return vLeitstand();
     var g = gesamtStand();
     var weiter = naechsteLektion();
     var termine = kommendeTermine().slice(0, 3);
@@ -976,7 +1033,7 @@
   }
 
   function vMeldungen() {
-    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon' };
+    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr' };
     var kannDesktop = window.Notification && Notification.permission === 'default';
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Meldungen</h1>' +
       '<p>Neue Registrierungen und abgeschlossene Videos. Per E-Mail kommen sie, sobald der Mail-Versand eingerichtet ist (siehe Anleitung).</p></div>' +
@@ -2256,6 +2313,12 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'meldung-erledigt': async function (el) {
+      var id = el.getAttribute('data-id');
+      await D.meldungGelesen(id);
+      S.meldungen.forEach(function (m) { if (String(m.id) === String(id)) m.gelesen = true; });
+      navZeichnen(); vLeitstand();
+    },
     'rt-neu': function () { return rtLaden(); },
     'rt-tag': function (el) { RT.tag = tagPlus(RT.tag || heuteIso(), Number(el.getAttribute('data-wert'))); RT.punkte = null; vRouten(); },
     'cc-tag': function (el) {
