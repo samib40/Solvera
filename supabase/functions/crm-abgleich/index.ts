@@ -544,6 +544,38 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'routen', ...(await routenAbgleichen(token)) });
     }
 
+    if (body.modus === 'felder') {
+      // Diagnose: welche Felder haben Termine/Leads für einen Tag (keine Kundendaten)
+      const tag = /^\d{4}-\d{2}-\d{2}$/.test(body.tag || '') ? body.tag : berlinDatum(Date.now() + 86400000);
+      const berater = await beraterListe();
+      const termine = (await termineHolen(token, tag, tag)).filter((t) => berater.some((b) => klein(b) === klein(t.assigned_to_name || '')));
+      const geheim = /name|phone|mobil|mail|address|street|zip|city|note|comment|description|lat|lng|longitude|latitude|iban|birth/i;
+      const profil = (liste: any[]) => {
+        const o: any = {};
+        liste.forEach((x) => Object.entries(x || {}).forEach(([k, v]) => {
+          const f = o[k] = o[k] || { typ: typeof v, werte: {} as any };
+          if (geheim.test(k) && !/status|type|display|assigned|created_by|transfer|sales|verkauf/i.test(k)) { f.werte = '(ausgeblendet)'; return; }
+          if (typeof f.werte === 'object') { const w = typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 60); f.werte[w] = (f.werte[w] || 0) + 1; }
+        }));
+        Object.values(o).forEach((f: any) => { if (typeof f.werte === 'object' && Object.keys(f.werte).length > 12) f.werte = Object.keys(f.werte).length + ' verschiedene'; });
+        return o;
+      };
+      const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+      const leadDetails: any[] = []; const pfade: any = {};
+      for (const t of termine.slice(0, 15)) {
+        const r = await fetch(`${CRM}/api/leads/${t.lead_id}/`, { headers: kopf });
+        if (r.ok) { const j = await r.json(); leadDetails.push(j?.data || j); }
+      }
+      const t0 = termine[0];
+      if (t0) for (const pf of [`appointments/${t0.id}/`, `leads/${t0.lead_id}/history/`, `leads/${t0.lead_id}/activities/`, `leads/${t0.lead_id}/timeline/`, `leads/${t0.lead_id}/events/`, `leads/${t0.lead_id}/logs/`, `leads/${t0.lead_id}/audit/`, `leads/${t0.lead_id}/transfers/`, `sales/`, `transfers/`]) {
+        const r = await fetch(`${CRM}/api/${pf}`, { headers: kopf });
+        let keys: any = null; try { const j = await r.json(); const l = Array.isArray(j) ? j : (j.results || j.data || j); keys = Array.isArray(l) ? profil(l.slice(0, 50)) : Object.keys(l || {}); } catch (_) {}
+        pfade[pf.replace(/\d+/g, '{id}')] = { status: r.status, felder: keys };
+      }
+      const termin0Detail = pfade['appointments/{id}/'];
+      return antwort({ ok: true, modus: 'felder', tag, anzahl: termine.length, termine: profil(termine), leads: profil(leadDetails), pfade, termin0Detail: !!termin0Detail });
+    }
+
     if (body.modus === 'plz_laden') {
       return antwort({ ok: true, modus: 'plz_laden', zeilen: await plzLaden() });
     }
