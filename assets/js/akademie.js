@@ -1000,6 +1000,7 @@
   /* Status im CRM */
   var ST = { quali: 'Qualifiziert', nicht: 'Nicht qualifiziert', neu: 'Neu', bearb: 'In Bearbeitung' };
   var CRM_KATS = [['quali', 'Qualifiziert', 'abs'], ['offen', 'Neu / in Bearbeitung', 'ohne'], ['nicht', 'Nicht qualifiziert', 'nicht']];
+  var TUER_KATS = [['geschrieben', 'Lead geschrieben', 'abs'], ['ohne', 'Angetroffen, kein Lead', 'ohne'], ['nichtAn', 'Nicht angetroffen', 'nicht']];
 
   function heuteIso() {
     var d = new Date();
@@ -1149,15 +1150,21 @@
 
   /* ---------- Kennzahlen (CRM) ---------- */
   function kennzahlKachel(titel, c, t) {
+    var nichtAn = (t && t.werte && t.werte.niemand_erreicht) || 0;
     return '<div class="ak-kz"><div class="ak-kz-titel">' + titel + '</div>' +
-      '<div class="ak-kz-gross"><b>' + fmt(c.leads) + '</b> Leads' + (t && t.tueren ? '<span class="ak-kz-tueren">' + fmt(t.tueren) + ' Türen</span>' : '') + '</div>' +
+      '<div class="ak-kz-drei">' +
+      '<div><b>' + (t && t.tueren ? fmt(t.tueren) : '–') + '</b><span>Türen geklingelt</span></div>' +
+      '<div><b>' + fmt(c.leads) + '</b><span>Leads geschrieben</span></div>' +
+      '<div><b>' + (t && t.tueren ? fmt(nichtAn) : '–') + '</b><span>nicht angetroffen</span></div></div>' +
       '<dl><div><dt><i class="ak-farbe abs"></i>Qualifiziert</dt><dd>' + fmt(c.quali) + '</dd></div>' +
       '<div><dt><i class="ak-farbe ohne"></i>Neu / in Bearbeitung</dt><dd>' + fmt(c.offen) + '</dd></div>' +
       '<div><dt><i class="ak-farbe nicht"></i>Nicht qualifiziert</dt><dd>' + fmt(c.nicht) + '</dd></div></dl>' +
-      '<div class="ak-kz-quoten"><span>Stornoquote <b>' + (c.leads ? prozent(c.quote) : '–') + '</b></span>' +
-      '<span>Qualifizierungsquote <b>' + (c.bearbeitet ? prozent(c.qualiquote) : '–') + '</b></span>' +
+      '<div class="ak-kz-quoten">' +
+      (t && t.tueren ? '<span>Leads pro 100 Türen <b>' + String(Math.round(c.leads / t.tueren * 1000) / 10).replace('.', ',') + '</b></span>' : '') +
+      '<span>Stornoquote <b>' + (c.leads ? prozent(c.quote) : '–') + '</b></span>' +
       (c.erreichbar ? '<span>Kunden erreicht <b>' + prozent(c.erreicht / c.erreichbar * 100) + '</b></span>' : '') + '</div></div>';
   }
+
 
   /* ---------- Säulendiagramm (gestapelt, letzte 14 Tage) ----------
      kats: [[feld, Bezeichnung, Farbklasse], …] von unten nach oben;
@@ -1242,6 +1249,16 @@
   /* ---------- CRM-Zahlen ---------- */
   function crmVon(id) { return S.crmZahlen.filter(function (c) { return c.nutzer_id === id; }); }
   function tuerenVon(id) { return S.tueren.filter(function (t) { return t.nutzer_id === id; }); }
+  /* Türen eines Tages aufgeteilt: geschrieben (Leads des Tages), nicht angetroffen, Rest */
+  function tuerTage(id) {
+    var leadsAm = {};
+    crmVon(id).forEach(function (c) { leadsAm[c.datum] = (leadsAm[c.datum] || 0) + c.leads; });
+    return tuerenVon(id).map(function (t) {
+      var nichtAn = Math.min(t.tueren, (t.werte && t.werte.niemand_erreicht) || 0);
+      var geschrieben = Math.min(t.tueren - nichtAn, leadsAm[t.datum] || 0);
+      return { datum: t.datum, tueren: t.tueren, nichtAn: nichtAn, geschrieben: geschrieben, ohne: Math.max(0, t.tueren - nichtAn - geschrieben) };
+    });
+  }
   function summeTueren(liste) {
     var s = { tueren: 0, tage: 0, werte: {} };
     liste.forEach(function (t) {
@@ -1290,15 +1307,22 @@
   }
 
   function verlaufTabelleCrm(id) {
-    var l = letzteTage(crmVon(id), 30).slice().sort(function (a, b) { return b.datum.localeCompare(a.datum); });
-    if (!l.length) return '<p class="ak-leer">Keine Leads in den letzten 30 Tagen.</p>';
-    return '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Tag</th><th>Leads</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th></tr></thead><tbody>' +
-      l.map(function (c) {
-        var t = crmTag(c);
-        return '<tr><td class="nowrap">' + esc(tagText(c.datum)) + '</td><td class="zahlen"><b>' + fmt(t.leads) + '</b></td><td class="zahlen">' + fmt(t.quali) +
-          '</td><td class="zahlen">' + fmt(t.offen) + '</td><td class="zahlen">' + fmt(t.nicht) + '</td><td class="zahlen">' + (t.leads ? prozent(t.stornos / t.leads * 100) : '–') + '</td></tr>';
+    var c30 = letzteTage(crmVon(id), 30), t30 = letzteTage(tuerTage(id), 30);
+    var tage = {};
+    c30.forEach(function (c) { tage[c.datum] = tage[c.datum] || {}; tage[c.datum].c = crmTag(c); });
+    t30.forEach(function (t) { tage[t.datum] = tage[t.datum] || {}; tage[t.datum].t = t; });
+    var daten = Object.keys(tage).sort().reverse();
+    if (!daten.length) return '<p class="ak-leer">Keine Daten in den letzten 30 Tagen.</p>';
+    return '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Tag</th><th>Türen</th><th>Nicht angetr.</th><th>Leads</th><th>Leads/100 Türen</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th></tr></thead><tbody>' +
+      daten.map(function (d) {
+        var c = tage[d].c || { leads: 0, quali: 0, offen: 0, nicht: 0, stornos: 0 }, t = tage[d].t;
+        return '<tr><td class="nowrap">' + esc(tagText(d)) + '</td><td class="zahlen">' + (t ? fmt(t.tueren) : '–') + '</td><td class="zahlen">' + (t ? fmt(t.nichtAn) : '–') +
+          '</td><td class="zahlen"><b>' + fmt(c.leads) + '</b></td><td class="zahlen">' + (t && t.tueren ? String(Math.round(c.leads / t.tueren * 1000) / 10).replace('.', ',') : '–') +
+          '</td><td class="zahlen">' + fmt(c.quali) + '</td><td class="zahlen">' + fmt(c.offen) + '</td><td class="zahlen">' + fmt(c.nicht) +
+          '</td><td class="zahlen">' + (c.leads ? prozent(c.stornos / c.leads * 100) : '–') + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
+
 
   /* ---------- Dashboard (eigenes oder als Admin für einen Partner) ---------- */
   function vDashboard(id) {
@@ -1333,6 +1357,9 @@
       kennzahlKachel('Diese Woche', summeCrm(zeitraum(l, 'woche')), summeTueren(zeitraum(tuerenVon(p.id), 'woche'))) +
       kennzahlKachel('Dieser Monat', summeCrm(zeitraum(l, 'monat')), summeTueren(zeitraum(tuerenVon(p.id), 'monat'))) + '</div></section>' +
 
+      '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Türen pro Tag · letzte 14 Tage</h2></div>' +
+      (tuerenVon(p.id).length ? tagesDiagramm(tuerTage(p.id), TUER_KATS, 'Türen')
+        : '<p class="ak-leer">Noch keine Türen. Sie kommen jede Nacht aus der Gebietsplanung im CRM – aus den Gebieten, die ' + (adminSicht ? esc(p.vorname) : 'dir') + ' dort zugewiesen sind.</p>') + '</section>' +
       '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Leads pro Tag · letzte 14 Tage</h2></div>' + tagesDiagramm(tage) + '</section>' +
 
       '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Absagegründe · letzte 90 Tage</h2></div>' + gruendeBlock(letzteTage(l, 90)) + '</section>' +
@@ -1380,12 +1407,12 @@
       [['leads', 'Leads'], ['tueren', 'Türen'], ['quali', 'Qualifiziert'], ['quote', 'Stornoquote (niedrigste zuerst)'], ['ovr', 'Gesamtwert']].map(function (x) {
         return '<option value="' + x[0] + '"' + (team.sort === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
       }).join('') + '</select></div>' +
-      (zeilen.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>#</th><th>Partner</th><th>Wert</th><th>Türen</th><th>Leads</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th><th>Arbeitstage</th><th>Letzter Lead</th></tr></thead><tbody>' +
+      (zeilen.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>#</th><th>Partner</th><th>Wert</th><th>Türen</th><th>Nicht angetr.</th><th>Leads</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th><th>Arbeitstage</th><th>Letzter Lead</th></tr></thead><tbody>' +
         zeilen.map(function (z, i) {
           return '<tr class="klickbar" data-aktion="leistung" data-id="' + esc(z.p.id) + '" tabindex="0"><td class="zahlen">' + (i + 1) + '</td>' +
             '<td class="name"><strong>' + esc(name(z.p)) + '</strong><small>' + esc(z.p.region || '') + '</small></td>' +
             '<td>' + (z.ovr ? '<span class="ak-ovr ' + (z.ovr >= 75 ? 'gold' : z.ovr >= 65 ? 'silber' : 'bronze') + '">' + z.ovr + '</span>' : '<span class="muted">–</span>') + '</td>' +
-            '<td class="zahlen">' + (z.t.tueren ? fmt(z.t.tueren) : '–') + '</td><td class="zahlen"><b>' + fmt(z.c.leads) + '</b></td><td class="zahlen">' + fmt(z.c.quali) + '</td><td class="zahlen">' + fmt(z.c.offen) + '</td><td class="zahlen">' + fmt(z.c.nicht) + '</td>' +
+            '<td class="zahlen">' + (z.t.tueren ? fmt(z.t.tueren) : '–') + '</td><td class="zahlen">' + (z.t.tueren ? fmt(z.t.werte.niemand_erreicht || 0) : '–') + '</td><td class="zahlen"><b>' + fmt(z.c.leads) + '</b></td><td class="zahlen">' + fmt(z.c.quali) + '</td><td class="zahlen">' + fmt(z.c.offen) + '</td><td class="zahlen">' + fmt(z.c.nicht) + '</td>' +
             '<td class="zahlen">' + (z.c.leads ? prozent(z.c.quote) : '–') + '</td><td class="zahlen">' + fmt(z.c.tage) + '</td>' +
             '<td class="zahlen">' + (z.letzter ? esc(tagText(z.letzter)) : 'noch keiner') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="ak-leer">Noch keine aktiven Partner.</p>'));
