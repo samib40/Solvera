@@ -1088,7 +1088,7 @@
         : '<div class="ak-fifa-bild">' + esc(initialen(p)) + '</div>') +
       '<div class="ak-fifa-name">' + esc((p.nachname || p.vorname || '').toUpperCase()) + '</div>' +
       '<div class="ak-fifa-werte">' + WERTE.map(function (x) {
-        return '<div><b>' + (L.w[x[0]] == null ? '–' : L.w[x[0]]) + '</b> ' + x[1] + '</div>';
+        return '<div><b>' + (L.w[x[0]] == null ? '–' : L.w[x[0]]) + '</b><span>' + x[2] + '</span></div>';
       }).join('') + '</div></div>';
   }
   function istAdminProfil(p) { return p.rolle === 'admin'; }
@@ -1123,10 +1123,10 @@
     var beschriftung = WERTE.map(function (x, i) {
       var p = punkt(i, 124);
       var anker = Math.abs(p[0] - m) < 4 ? 'middle' : p[0] > m ? 'start' : 'end';
-      return '<text x="' + p[0] + '" y="' + (p[1] + 4) + '" text-anchor="' + anker + '"><tspan class="kurz">' + x[1] + '</tspan>' +
+      return '<text x="' + p[0] + '" y="' + (p[1] + 4) + '" text-anchor="' + anker + '"><tspan class="kurz">' + x[2] + '</tspan>' +
         '<tspan class="wert" dx="5">' + (werte[i] == null ? '–' : werte[i]) + '</tspan></text>';
     }).join('');
-    return '<svg class="ak-radar" viewBox="-40 -10 380 320" role="img" aria-label="Netzdiagramm Stärken und Schwächen: ' +
+    return '<svg class="ak-radar" viewBox="-100 -8 500 316" role="img" aria-label="Netzdiagramm Stärken und Schwächen: ' +
       WERTE.map(function (x, i) { return x[2] + ' ' + (werte[i] == null ? 'noch offen' : werte[i]); }).join(', ') + '">' +
       ringe + achsen + form + beschriftung + '</svg>';
   }
@@ -1441,7 +1441,7 @@
       '<h2>Werte aus dem CRM</h2><ul class="ak-auto-liste">' +
       WERTE.filter(function (x) { return x[3]; }).map(function (x) {
         var u = urteil(L.w[x[0]]);
-        return '<li><div class="zeile"><span>' + x[2] + ' <span class="kurz">' + x[1] + '</span></span><span class="ak-urteil ' + u[0] + '">' + u[1] + '</span><b>' + (L.w[x[0]] == null ? '–' : L.w[x[0]]) + '</b></div><small>' + esc(L.info[x[0]]) + '</small></li>';
+        return '<li><div class="zeile"><span>' + x[2] + '</span><span class="ak-urteil ' + u[0] + '">' + u[1] + '</span><b>' + (L.w[x[0]] == null ? '–' : L.w[x[0]]) + '</b></div><small>' + esc(L.info[x[0]]) + '</small></li>';
       }).join('') + '</ul>' +
       '<div class="field"><label for="staerken">Stärken (Notiz für den Partner)</label><textarea class="textarea" id="staerken" name="staerken" style="min-height:80px">' + esc(bw.staerken) + '</textarea></div>' +
       '<div class="field"><label for="schwaechen">Daran arbeiten (Notiz für den Partner)</label><textarea class="textarea" id="schwaechen" name="schwaechen" style="min-height:80px">' + esc(bw.schwaechen) + '</textarea></div>' +
