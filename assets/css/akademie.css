@@ -689,3 +689,10 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-cc-fahrt { display: inline-flex; align-items: center; gap: 4px; font-size: .72rem; font-weight: 700; color: var(--txt-3); margin: 0 0 4px 6px; }
 .ak-cc-fahrt svg { width: 13px; height: 13px; }
 .ak-cc-fahrt.zu-weit { color: var(--err); }
+
+/* Routen */
+.ak-rt-karte { height: min(62vh, 560px); border-radius: var(--radius); overflow: hidden; margin-top: 12px; border: 1px solid var(--line); z-index: 0; }
+.ak-rt-stunden { display: grid; gap: 6px; }
+.ak-rt-stunden div { display: grid; grid-template-columns: 64px minmax(0, 1fr) 40px; align-items: center; gap: 10px; font-size: .88rem; }
+.ak-rt-stunden b { text-align: right; font-variant-numeric: tabular-nums; }
+.ak-cc-tage .select { width: auto; flex: 1 1 220px; max-width: 360px; }

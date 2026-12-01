@@ -21,3 +21,14 @@ select cron.schedule('crm-abgleich', '7 * * * *', $$
     timeout_milliseconds := 120000
   );
 $$);
+
+-- Routen aus der Gebietsplanung: alle 10 Minuten
+select cron.unschedule('crm-routen') where exists (select 1 from cron.job where jobname = 'crm-routen');
+select cron.schedule('crm-routen', '*/10 * * * *', $$
+  select net.http_post(
+    url     := 'https://PROJEKT.supabase.co/functions/v1/crm-abgleich',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-geheimnis', 'GEHEIMNIS'),
+    body    := '{"modus": "routen"}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+$$);

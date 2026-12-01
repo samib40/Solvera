@@ -187,6 +187,28 @@ live aus dem CRM geladen (Edge Function, Modus `callcenter`, nur für Admins).
 
 Der **CRM-Abgleich läuft stündlich** (Minute 7, `supabase/crm-zeitplan.sql`).
 
+### Routen (Gebietsplanung, alle 10 Minuten)
+
+Ein zweiter Zeitplan (`crm-routen`, alle 10 Minuten) ruft die Edge Function im Modus
+`routen` auf: Gebiete, deren Stand sich geändert hat, werden Haus für Haus mit dem
+letzten Stand verglichen; für jedes neu angeklickte Haus werden die Details geholt
+(exakte Uhrzeit `last_visit_at`, wer `last_visit_by_name`) und als Punkt in
+`route_punkte` gespeichert – nur Koordinaten, Uhrzeit, Ergebnis, kein Adresstext, keine
+Kundennamen. Punkte älter als 30 Tage werden bei jedem Lauf gelöscht.
+
+* **Admin → Routen:** Karte je Mitarbeiter und Tag (Linie in Klick-Reihenfolge, Punkte
+  nach Ergebnis gefärbt), erster/letzter Klick, Strecke, Pausen über 30 Min.,
+  Klicks je Stunde. Auch Mitarbeiter ohne Akademie-Konto sind auswählbar.
+* **Partner → Meine Route:** dieselbe Ansicht nur für die eigene Route.
+* Karte: Leaflet 1.9.4 von cdnjs, Kacheln von OpenStreetMap (in der
+  Datenschutzerklärung genannt).
+
+Die Partner müssen über die Auswertung informiert sein (Vertrag/Datenschutzerklärung).
+
+Der Abgleich merkt sich beim ersten Treffer automatisch den CRM-Namen eines Partners
+(`profile.crm_name`), damit eine Namensänderung in der Akademie die Zuordnung nicht
+verliert.
+
 ### Demo-Modus
 
 Solange in `assets/js/config.js` unter `akademie` nichts eingetragen ist, läuft die

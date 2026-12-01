@@ -118,6 +118,7 @@
     pokal: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
     brief: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     telefon: '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
+    karte: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
     auto: '<path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>'
   };
   function ico(n) {
@@ -274,12 +275,14 @@
       ['lektionen', 'buch', 'Lektionen', h === 'lektionen' || h === 'lektion'],
       ['neuigkeiten', 'megafon', 'Neuigkeiten' + (neu ? ' <span class="ak-zahl">' + neu + '</span>' : ''), h === 'neuigkeiten' || h === 'beitrag']
     ];
+    if (!istAdmin()) punkte.push(['route', 'karte', 'Meine Route', h === 'route']);
     if (!istAdmin()) punkte.push(['mitteilungen', 'brief', 'Mitteilungen' + (mOffen ? ' <span class="ak-zahl">' + mOffen + '</span>' : ''), h === 'mitteilungen']);
     punkte.push(['profil', 'nutzer', 'Profil', h === 'profil']);
     if (istAdmin()) {
       punkte.push(['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner'), 'ak-nav-admin']);
       punkte.push(['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')]);
       punkte.push(['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter']);
+      punkte.push(['admin/routen', 'karte', 'Routen', h === 'admin' && p[1] === 'routen']);
       punkte.push(['admin/crm', 'laden', 'CRM', h === 'admin' && p[1] === 'crm']);
       punkte.push(['admin/inhalte', 'stift', 'Inhalte', h === 'admin' && /inhalte|lektion|beitrag/.test(p[1] || '')]);
       punkte.push(['admin/mitteilungen', 'brief', 'Mitteilungen', h === 'admin' && p[1] === 'mitteilungen']);
@@ -1804,6 +1807,127 @@
     setzen(html);
   }
   function klein2(x) { return String(x || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+
+  /* =======================================================================
+     ROUTEN – angeklickte Häuser der Gebietsplanung auf der Karte
+     ======================================================================= */
+  var ROUTE_STATUS = {
+    besucht: ['Besucht', '#2563eb'], niemand_erreicht: ['Niemand erreicht', '#f59e0b'], qualifiziert: ['Qualifiziert', '#16a34a'],
+    termin: ['Termin vereinbart', '#9333ea'], kein_interesse: ['Kein Interesse', '#dc2626'], nicht_erneut: ['Nicht erneut besuchen', '#1f2937']
+  };
+  var RT = { tag: null, person: '', punkte: null, laedt: false, fehler: '', karte: null };
+
+  function leafletLaden() {
+    if (window.L) return Promise.resolve();
+    if (RT.leaflet) return RT.leaflet;
+    RT.leaflet = new Promise(function (ok, fehler) {
+      var css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+      document.head.appendChild(css);
+      var js = document.createElement('script');
+      js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+      js.onload = ok; js.onerror = function () { fehler(new Error('Karte konnte nicht geladen werden.')); };
+      document.head.appendChild(js);
+    });
+    return RT.leaflet;
+  }
+
+  async function rtLaden() {
+    RT.laedt = true; RT.fehler = '';
+    var von = new Date(RT.tag + 'T00:00:00'), bis = new Date(von.getTime() + 86400000);
+    try { RT.punkte = await D.routenPunkte(von.toISOString(), bis.toISOString()) || []; }
+    catch (e) { RT.punkte = []; RT.fehler = e && e.anzeigen ? e.message : 'Routen konnten nicht geladen werden.'; }
+    RT.laedt = false;
+    if (/^(route|admin)$/.test(pfad()[0] || '')) vRouten();
+  }
+
+  function rtSchluessel(x) { return x.nutzer_id || ('crm:' + x.crm_name); }
+  function rtName(x) {
+    if (x.nutzer_id) { var p = (S.profile.length ? S.profile : [S.profil]).filter(function (q) { return q && q.id === x.nutzer_id; })[0]; if (p) return name(p); }
+    return x.crm_name || 'Unbekannt';
+  }
+  function km(a, b) {
+    var r = function (x) { return x * Math.PI / 180; }, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+    var h = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.pow(Math.sin(dLng / 2), 2);
+    return 2 * 6371 * Math.asin(Math.sqrt(h));
+  }
+  function uhr(iso) { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
+
+  function vRouten() {
+    if (!RT.tag) RT.tag = heuteIso();
+    if (RT.punkte === null && !RT.laedt) { rtLaden(); }
+    var admin = istAdmin();
+    var alle = RT.punkte || [];
+    var personen = {};
+    alle.forEach(function (x) { var k = rtSchluessel(x); personen[k] = personen[k] || { name: rtName(x), anzahl: 0 }; personen[k].anzahl++; });
+    var schluessel = Object.keys(personen).sort(function (a, b) { return personen[b].anzahl - personen[a].anzahl; });
+    if (!admin) RT.person = S.profil.id;
+    else if (!personen[RT.person]) RT.person = schluessel[0] || '';
+    var punkte = alle.filter(function (x) { return rtSchluessel(x) === RT.person; });
+    var strecke = 0; for (var i = 1; i < punkte.length; i++) strecke += km(punkte[i - 1], punkte[i]);
+    var zaehl = {}; punkte.forEach(function (x) { zaehl[x.status] = (zaehl[x.status] || 0) + 1; });
+    var tagName = new Date(RT.tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+
+    var html = '<div class="ak-kopf"><div><span class="eyebrow">' + (admin ? 'Admin' : 'Deine Route') + '</span><h1>' + (admin ? 'Routen' : 'Meine Route') + '</h1>' +
+      '<p>Jedes in der Gebietsplanung angeklickte Haus mit Uhrzeit, in der Reihenfolge der Klicks. Aktualisiert alle 10 Minuten. Gespeichert werden nur Koordinaten, Uhrzeit und Ergebnis, keine Adressen; nach 30 Tagen wird gelöscht.</p></div>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-neu">' + ico('laden') + 'Aktualisieren</button></div>' +
+      '<div class="ak-cc-tage"><button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-tag" data-wert="-1" aria-label="Vortag">' + ico('links') + '</button>' +
+      '<strong>' + esc(tagName) + (RT.tag === heuteIso() ? ' <span class="ak-tag">heute</span>' : '') + '</strong>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-tag" data-wert="1" aria-label="Folgetag"' + (RT.tag >= heuteIso() ? ' disabled' : '') + '>' + ico('rechts') + '</button>' +
+      (admin && schluessel.length ? '<select class="select" data-rt-person aria-label="Mitarbeiter">' + schluessel.map(function (k) {
+        return '<option value="' + esc(k) + '"' + (k === RT.person ? ' selected' : '') + '>' + esc(personen[k].name) + ' (' + personen[k].anzahl + ')' + (k.indexOf('crm:') === 0 ? ' – nicht in der Akademie' : '') + '</option>';
+      }).join('') + '</select>' : '') + '</div>';
+
+    if (RT.fehler) html += '<div class="ak-hinweis" style="margin-bottom:16px">' + esc(RT.fehler) + '</div>';
+    if (RT.laedt && RT.punkte === null) { setzen(html + '<p class="ak-leer">Wird geladen …</p>'); return; }
+    if (!punkte.length) {
+      setzen(html + '<p class="ak-leer">' + (admin ? 'An diesem Tag wurden keine Häuser angeklickt.' : 'An diesem Tag hast du keine Häuser in der Gebietsplanung angeklickt.') + '</p>');
+      return;
+    }
+    var erste = punkte[0], letzte = punkte[punkte.length - 1];
+    var dauer = Math.round((new Date(letzte.zeit) - new Date(erste.zeit)) / 60000);
+    html += '<div class="ak-kennzahlen">' +
+      '<div class="ak-kennzahl"><div class="v">' + fmt(punkte.length) + '</div><div class="k">Häuser angeklickt</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + uhr(erste.zeit) + '–' + uhr(letzte.zeit) + '</div><div class="k">erster bis letzter Klick (' + Math.floor(dauer / 60) + ' Std. ' + (dauer % 60) + ' Min.)</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + String(Math.round(strecke * 10) / 10).replace('.', ',') + ' km</div><div class="k">Strecke von Haus zu Haus (Luftlinie)</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + (zaehl.niemand_erreicht || 0) + '</div><div class="k">nicht angetroffen</div></div></div>' +
+      '<section class="ak-karte ak-rt-karte-rahmen"><div class="ak-legende">' + Object.keys(ROUTE_STATUS).map(function (k) {
+        return '<span><i class="ak-farbe" style="background:' + ROUTE_STATUS[k][1] + '"></i>' + ROUTE_STATUS[k][0] + (zaehl[k] ? ' (' + zaehl[k] + ')' : '') + '</span>';
+      }).join('') + '</div><div id="ak-rt-karte" class="ak-rt-karte" role="img" aria-label="Karte der angeklickten Häuser"></div>' +
+      '<p class="tiny mt-8">Linie = Reihenfolge der Klicks. Start ' + uhr(erste.zeit) + ' Uhr (Kreis mit Rand), Ende ' + uhr(letzte.zeit) + ' Uhr. Kartendaten © OpenStreetMap-Mitwirkende.</p></section>';
+
+    // Pausen (über 30 Min. ohne Klick) und Stundenübersicht
+    var pausen = [];
+    for (var j = 1; j < punkte.length; j++) {
+      var m = (new Date(punkte[j].zeit) - new Date(punkte[j - 1].zeit)) / 60000;
+      if (m >= 30) pausen.push(uhr(punkte[j - 1].zeit) + '–' + uhr(punkte[j].zeit) + ' (' + Math.round(m) + ' Min.)');
+    }
+    var stunden = {};
+    punkte.forEach(function (x) { var h2 = new Date(x.zeit).getHours(); stunden[h2] = (stunden[h2] || 0) + 1; });
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Ablauf des Tages</h2></div>' +
+      '<div class="ak-rt-stunden">' + Object.keys(stunden).sort(function (a, b) { return a - b; }).map(function (h2) {
+        return '<div><span>' + h2 + ' Uhr</span><span class="ak-balken"><i style="width:' + Math.min(100, stunden[h2] / 40 * 100) + '%"></i></span><b>' + stunden[h2] + '</b></div>';
+      }).join('') + '</div>' +
+      (pausen.length ? '<p class="small mt-16"><strong>Pausen über 30 Minuten:</strong> ' + pausen.join(', ') + '</p>' : '<p class="small mt-16 muted">Keine Pause über 30 Minuten.</p>') + '</section>';
+    setzen(html);
+
+    leafletLaden().then(function () {
+      var el = document.getElementById('ak-rt-karte');
+      if (!el) return;
+      if (RT.karte) { try { RT.karte.remove(); } catch (e) { /* egal */ } }
+      var karte = RT.karte = window.L.map(el, { scrollWheelZoom: false });
+      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(karte);
+      var linie = punkte.map(function (x) { return [x.lat, x.lng]; });
+      window.L.polyline(linie, { color: getComputedStyle(document.documentElement).getPropertyValue('--brass').trim() || '#ab8223', weight: 3, opacity: .8 }).addTo(karte);
+      punkte.forEach(function (x, i) {
+        var f = (ROUTE_STATUS[x.status] || ['', '#6b7280'])[1];
+        window.L.circleMarker([x.lat, x.lng], { radius: i === 0 || i === punkte.length - 1 ? 8 : 5, color: i === 0 || i === punkte.length - 1 ? '#111' : '#fff', weight: 2, fillColor: f, fillOpacity: 1 })
+          .bindTooltip(uhr(x.zeit) + ' Uhr · ' + ((ROUTE_STATUS[x.status] || [x.status])[0]) + (i === 0 ? ' · Start' : i === punkte.length - 1 ? ' · Ende' : ''))
+          .addTo(karte);
+      });
+      karte.fitBounds(window.L.latLngBounds(linie).pad(0.15));
+    }).catch(function (e) { var el = document.getElementById('ak-rt-karte'); if (el) el.innerHTML = '<p class="ak-leer">' + esc(e.message) + '</p>'; });
+  }
   /* =======================================================================
      Router
      ======================================================================= */
@@ -1837,6 +1961,7 @@
       case 'profil': vProfil(); break;
       case 'dashboard': vDashboard(); break;
       case 'mitteilungen': vPartnerMitteilungen(); break;
+      case 'route': vRouten(); break;
       case 'admin':
         if (!p[1]) vAdmin();
         else if (p[1] === 'partner') vPartner(p[2]);
@@ -1850,6 +1975,7 @@
         else if (p[1] === 'mitteilungen') vMitteilungenAdmin();
         else if (p[1] === 'crm') vCrm();
         else if (p[1] === 'callcenter') vCallcenter();
+        else if (p[1] === 'routen') vRouten();
         else vNichtGefunden();
         break;
       default: vNichtGefunden();
@@ -2127,6 +2253,8 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'rt-neu': function () { return rtLaden(); },
+    'rt-tag': function (el) { RT.tag = tagPlus(RT.tag || heuteIso(), Number(el.getAttribute('data-wert'))); RT.punkte = null; vRouten(); },
     'cc-tag': function (el) {
       var w = el.getAttribute('data-wert');
       if (w === 'morgen') CC.tag = tagPlus(heuteIso(), 1);
@@ -2205,6 +2333,7 @@
     if (e.target.getAttribute('data-aktion-change') === 'art') artFelder(e.target.value);
     if (e.target.id === 'video_datei') videoHochladen(e.target);
     if (e.target.hasAttribute('data-team-sort')) { team.sort = e.target.value; vTeam(); }
+    if (e.target.hasAttribute('data-rt-person')) { RT.person = e.target.value; vRouten(); }
     if (e.target.hasAttribute('data-cc-feld')) {
       var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};
       ccDaten[ccFeld] = ccWert;

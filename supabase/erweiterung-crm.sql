@@ -126,3 +126,40 @@ create policy termin_fahrten_admin on public.termin_fahrten for select using (pu
 grant select, insert, update, delete on public.termin_status to authenticated;
 grant select on public.termin_fahrten to authenticated;
 revoke all on public.termin_status, public.termin_fahrten, public.plz_orte, public.hinweise_gesendet from anon;
+
+-- ---------- Routen aus der Gebietsplanung (alle 10 Minuten) ----------
+-- Stand je Gebiet und je Haus beim letzten Routen-Lauf
+create table if not exists public.route_gebiet_stand (
+  gebiet_id   bigint primary key,
+  by_status   jsonb not null default '{}'::jsonb,
+  erfasst_am  timestamptz not null default now()
+);
+create table if not exists public.route_haus_stand (
+  haus_id    bigint primary key,
+  gebiet_id  bigint not null,
+  st         text not null default '',
+  erfasst_am timestamptz not null default now()
+);
+-- Ein Punkt je angeklicktem Haus: wann, wo (Koordinaten), welches Ergebnis, wer.
+-- Keine Adresse, kein Kundenname. Wird nach 30 Tagen automatisch gelöscht.
+create table if not exists public.route_punkte (
+  id         bigint generated always as identity primary key,
+  nutzer_id  uuid references public.profile (id) on delete cascade,
+  crm_name   text not null default '',
+  zeit       timestamptz not null,
+  lat        double precision not null,
+  lng        double precision not null,
+  status     text not null default '',
+  gebiet_id  bigint,
+  haus_id    bigint,
+  erfasst_am timestamptz not null default now(),
+  unique (haus_id, zeit)
+);
+create index if not exists route_punkte_zeit_idx on public.route_punkte (zeit);
+alter table public.route_gebiet_stand enable row level security;
+alter table public.route_haus_stand   enable row level security;
+alter table public.route_punkte       enable row level security;
+drop policy if exists route_lesen on public.route_punkte;
+create policy route_lesen on public.route_punkte for select using (nutzer_id = auth.uid() or public.ist_admin());
+grant select on public.route_punkte to authenticated;
+revoke all on public.route_gebiet_stand, public.route_haus_stand, public.route_punkte from anon;

@@ -341,6 +341,9 @@
           kopf: { Prefer: 'resolution=merge-duplicates,return=representation' } });
       },
       terminFahrten: function () { return db('termin_fahrten?select=*&order=datum.asc,berater.asc,von_zeit.asc'); },
+      routenPunkte: function (von, bis) {
+        return db('route_punkte?select=id,nutzer_id,crm_name,zeit,lat,lng,status&zeit=gte.' + encodeURIComponent(von) + '&zeit=lt.' + encodeURIComponent(bis) + '&order=zeit.asc&limit=20000');
+      },
       gelesenSetzen: function (nutzerId, mitteilungId, antwort) {
         return db('mitteilung_gelesen?on_conflict=mitteilung_id,nutzer_id', {
           methode: 'POST', kopf: { Prefer: 'resolution=merge-duplicates,return=representation' },
@@ -822,6 +825,22 @@
         sichern(); return [kopie(alt || s.terminStatus[s.terminStatus.length - 1])];
       },
       terminFahrten: async function () { mussAdmin(); return kopie(demoTermine().fahrten); },
+      routenPunkte: async function (von, bis) {
+        var k = ich(), s = laden();
+        /* Beispielroute: ein Vormittag und ein Nachmittag in Pfinztal-Söllingen */
+        var tag = von.slice(0, 10), punkte = [], st = ['niemand_erreicht', 'niemand_erreicht', 'kein_interesse', 'besucht', 'nicht_erneut', 'niemand_erreicht', 'termin', 'qualifiziert'];
+        var leute = s.konten.filter(function (x) { return x.rolle === 'partner' && x.status === 'aktiv'; }).slice(0, 3);
+        leute.forEach(function (p, pi) {
+          var lat = 48.995 + pi * 0.012, lng = 8.52 + pi * 0.02, t = new Date(tag + 'T09:30:00').getTime() + pi * 20 * 60000;
+          for (var i = 0; i < 90; i++) {
+            if (i === 45) t += 70 * 60000;                     // Mittagspause
+            lat += Math.sin(i / 7 + pi) * 0.00045; lng += 0.00032 + Math.cos(i / 5) * 0.00018;
+            t += (2 + (i * 7 + pi * 3) % 5) * 60000;
+            punkte.push({ id: pi * 1000 + i, nutzer_id: p.id, crm_name: p.vorname + ' ' + p.nachname, zeit: new Date(t).toISOString(), lat: lat, lng: lng, status: st[(i * 3 + pi) % st.length] });
+          }
+        });
+        return punkte.filter(function (x) { return k.rolle === 'admin' || x.nutzer_id === k.id; });
+      },
       crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
         var s = laden();

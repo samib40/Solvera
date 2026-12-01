@@ -14,6 +14,9 @@
 //                             der Gebietsplanung (Zuwachs seit dem letzten Lauf),
 //                             Fahrzeit-Prüfung der Berater-Termine und
 //                             Abend-Erinnerung „an Verkauf übertragen“ (ab 18 Uhr)
+//    { "modus": "routen" }    alle 10 Minuten: neu angeklickte Häuser der
+//                             Gebietsplanung als Routenpunkte (Zeit, Koordinaten,
+//                             Status, wer) – ohne Adresse, Löschung nach 30 Tagen
 //    { "modus": "callcenter", "von": "JJJJ-MM-TT", "bis": "…" }
 //                             Termine der Berater mit Kundendaten (nur Admin,
 //                             live aus dem CRM, wird nicht gespeichert)
@@ -432,6 +435,75 @@ async function callcenterDaten(token: string, von: string, bis: string) {
   };
 }
 
+// ---------- Routen (alle 10 Minuten) ----------
+/* Erkennt neu angeklickte Häuser: Gebiete mit geändertem Stand → Häuserliste
+   vergleichen → für jedes geänderte Haus die Details (exakte Uhrzeit, wer)
+   holen und als Routenpunkt speichern. Erster Kontakt mit einem Gebiet legt
+   nur den Ausgangsstand an. */
+async function routenAbgleichen(token: string) {
+  const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const r = await fetch(`${CRM}/api/territories/`, { headers: kopf });
+  if (!r.ok) throw new Error(`Gebietsplanung nicht lesbar (Status ${r.status}).`);
+  const gebiete = listeAus(await r.json());
+  const alt = await db('route_gebiet_stand?select=gebiet_id,by_status');
+  const stabil = (o: any) => JSON.stringify(Object.keys(o || {}).sort().map((k) => [k, Number(o[k])]));
+  const vorher = new Map<string, string>(alt.map((x: any) => [String(x.gebiet_id), stabil(x.by_status)]));
+  const profile = await db('profile?select=id,vorname,nachname,crm_name');
+  const zuordnung = new Map<string, string>();
+  for (const p of profile) { zuordnung.set(klein(`${p.vorname} ${p.nachname}`), p.id); if (p.crm_name) zuordnung.set(klein(p.crm_name), p.id); }
+
+  let gebieteGeaendert = 0, neueGebiete = 0, punkte = 0, details = 0, offen = 0;
+  const geaendert = gebiete.filter((g) => stabil(g?.progress?.by_status) !== vorher.get(String(g.id)));
+  for (const g of geaendert) {
+    if (restSekunden() < 20) { offen++; continue; }   // Rest beim nächsten Lauf
+    const erstkontakt = !vorher.has(String(g.id));
+    const hr = await fetch(`${CRM}/api/territories/houses/?territory_ids=${g.id}`, { headers: kopf });
+    if (!hr.ok) continue;
+    const haeuser = listeAus(await hr.json());
+    const ids = haeuser.map((h) => h.id);
+    const bekannt = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += 300) {
+      const b = await db(`route_haus_stand?select=haus_id,st&haus_id=in.(${ids.slice(i, i + 300).join(',')})`);
+      b.forEach((x: any) => bekannt.set(String(x.haus_id), x.st));
+    }
+    const neu: any[] = [], standNeu: any[] = [];
+    for (const h of haeuser) {
+      const st = String(h.st ?? '');
+      const vorStand = bekannt.get(String(h.id));
+      if (vorStand === st) continue;
+      standNeu.push({ haus_id: h.id, gebiet_id: g.id, st, erfasst_am: new Date().toISOString() });
+      if (!erstkontakt && vorStand !== undefined && st && st !== 'nicht_besucht') neu.push(h);
+      if (!erstkontakt && vorStand === undefined && st && st !== 'nicht_besucht') neu.push(h);   // neu angelegtes Haus
+    }
+    const zeilen: any[] = [];
+    for (const h of neu) {
+      if (restSekunden() < 12) { offen++; break; }
+      const dr = await fetch(`${CRM}/api/territories/houses/${h.id}/`, { headers: kopf });
+      details++;
+      const d: any = dr.ok ? ((await dr.json().catch(() => ({})))?.data ?? {}) : {};
+      const wer = String(d.last_visit_by_name || '').trim()
+        || (g.assigned_users?.length === 1 ? g.assigned_users[0].name : (g.assigned_user_name || ''));
+      const lat = Number(d.latitude ?? h.lat), lng = Number(d.longitude ?? h.lng);
+      if (!isFinite(lat) || !isFinite(lng)) continue;
+      zeilen.push({ nutzer_id: zuordnung.get(klein(wer)) || null, crm_name: wer, zeit: d.last_visit_at || new Date().toISOString(),
+        lat, lng, status: String(d.current_status || h.st || ''), gebiet_id: g.id, haus_id: h.id });
+    }
+    if (zeilen.length) {
+      await db('route_punkte?on_conflict=haus_id,zeit', { methode: 'POST', daten: zeilen, prefer: 'resolution=ignore-duplicates' });
+      punkte += zeilen.length;
+    }
+    for (let i = 0; i < standNeu.length; i += 500) {
+      await db('route_haus_stand?on_conflict=haus_id', { methode: 'POST', daten: standNeu.slice(i, i + 500), prefer: 'resolution=merge-duplicates' });
+    }
+    await db('route_gebiet_stand?on_conflict=gebiet_id', { methode: 'POST',
+      daten: { gebiet_id: g.id, by_status: g?.progress?.by_status || {}, erfasst_am: new Date().toISOString() }, prefer: 'resolution=merge-duplicates' });
+    gebieteGeaendert++; if (erstkontakt) neueGebiete++;
+  }
+  // Datensparsamkeit: Routenpunkte nach 30 Tagen löschen
+  await db(`route_punkte?zeit=lt.${new Date(Date.now() - 30 * 86400000).toISOString()}`, { methode: 'DELETE' });
+  return { gebiete: gebiete.length, gebieteGeaendert, neueGebiete, punkte, details, offen };
+}
+
 // ---------- Ablauf ----------
 Deno.serve(async (req) => {
   START = Date.now();
@@ -444,6 +516,10 @@ Deno.serve(async (req) => {
     const ab = new Date(Date.now() - (tage - 1) * 86400000).toISOString().slice(0, 10);
 
     const token = await crmAnmelden();
+
+    if (body.modus === 'routen') {
+      return antwort({ ok: true, modus: 'routen', ...(await routenAbgleichen(token)) });
+    }
 
     if (body.modus === 'plz_laden') {
       return antwort({ ok: true, modus: 'plz_laden', zeilen: await plzLaden() });
@@ -508,6 +584,14 @@ Deno.serve(async (req) => {
     for (const p of profile) {
       zuordnung.set(klein(`${p.vorname} ${p.nachname}`), p.id);
       if (p.crm_name) zuordnung.set(klein(p.crm_name), p.id);
+    }
+    // Beim ersten Treffer über den Namen den CRM-Namen fest merken, damit eine
+    // spätere Namensänderung in der Akademie die Zuordnung nicht verliert
+    const ohneCrmName = new Map<string, string>(profile.filter((p: any) => !p.crm_name).map((p: any) => [klein(`${p.vorname} ${p.nachname}`), p.id]));
+    const gemerkt = new Set<string>();
+    for (const l of leads) {
+      const n = erstellerVon(l), id = ohneCrmName.get(klein(n));
+      if (id && !gemerkt.has(id)) { gemerkt.add(id); await db(`profile?id=eq.${id}`, { methode: 'PATCH', daten: { crm_name: n } }); }
     }
 
     type Zeile = { nutzer_id: string; datum: string; leads: number; stornos: number; werte: Record<string, Record<string, number>> };
