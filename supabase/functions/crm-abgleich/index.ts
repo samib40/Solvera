@@ -202,6 +202,24 @@ Deno.serve(async (req) => {
 
     const token = await crmAnmelden();
 
+    if (body.modus === 'gebiete') {
+      // Übersicht: welche Mitarbeiter haben wie viele Gebiete (nur Zählungen, keine Adressen)
+      const r = await fetch(`${CRM}/api/territories/`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const gebiete = listeAus(await r.json());
+      const pro: Record<string, { gebiete: number; aktiv: number; haeuser: number; erledigt: number; zuletzt: string }> = {};
+      for (const g of gebiete) {
+        const namen: string[] = (g.assigned_users?.length ? g.assigned_users.map((u: any) => u.name) : (g.assigned_user_name ? [g.assigned_user_name] : ['(niemand)']));
+        for (const n of namen) {
+          const z = pro[n] || { gebiete: 0, aktiv: 0, haeuser: 0, erledigt: 0, zuletzt: '' };
+          z.gebiete++; if (g.status === 'aktiv') z.aktiv++;
+          z.haeuser += g.progress?.total || 0; z.erledigt += g.progress?.done || 0;
+          if ((g.updated_at || '') > z.zuletzt) z.zuletzt = g.updated_at || '';
+          pro[n] = z;
+        }
+      }
+      return antwort({ ok: true, modus: 'gebiete', anzahl: gebiete.length, pro });
+    }
+
     const leads = await alleLeads(token, ab);
 
     if (modus === 'pruefen') {
