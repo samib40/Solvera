@@ -164,6 +164,12 @@ window.SOLVERA = {
        (macht Bildschirmaufnahmen nachverfolgbar). true = an, false = aus */
     wasserzeichen: false,
 
+    /* Fotos für die Spielerkarte: E-Mail des Partners → Bilddatei
+       (quadratisch, etwa 360 × 360 px, unter assets/img/akademie/) */
+    fotos: {
+      'manai@solvera-sales.de': 'assets/img/akademie/monis-manai.jpg'
+    },
+
     /* Ziele für die aus dem CRM berechneten Werte der Spielerkarte.
        Ziel erreicht = Wert 80 (gut ab 75). */
     ziele: {

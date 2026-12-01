@@ -663,3 +663,7 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-kz-drei div { display: grid; gap: 2px; }
 .ak-kz-drei b { font-size: 1.7rem; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .ak-kz-drei span { font-size: .74rem; font-weight: 700; color: var(--txt-3); line-height: 1.25; }
+
+/* Foto auf der Spielerkarte */
+.ak-fifa-foto { width: 104px; height: 104px; padding: 0; object-fit: cover; object-position: center 30%;
+  border: 3px solid rgba(255, 255, 255, .55); box-shadow: 0 6px 16px rgba(0, 0, 0, .22); background: rgba(255, 255, 255, .28); }
