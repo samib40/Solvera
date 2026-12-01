@@ -269,25 +269,28 @@
     var p = pfad(); var h = p[0] || '';
     var neu = anzahlNeu(), meld = ungeleseneMeldungen();
     var mOffen = S.mitteilungen && !istAdmin() ? S.mitteilungen.filter(function (m) { return fuerMich(m) && !meineGelesen(m.id); }).length : 0;
-    var punkte = [
-      ['', 'home', 'Übersicht', h === ''],
-      ['dashboard', 'tacho', 'Dashboard', h === 'dashboard'],
-      ['lektionen', 'buch', 'Lektionen', h === 'lektionen' || h === 'lektion'],
-      ['neuigkeiten', 'megafon', 'Neuigkeiten' + (neu ? ' <span class="ak-zahl">' + neu + '</span>' : ''), h === 'neuigkeiten' || h === 'beitrag']
-    ];
-    if (!istAdmin()) punkte.push(['route', 'karte', 'Meine Route', h === 'route']);
-    if (!istAdmin()) punkte.push(['mitteilungen', 'brief', 'Mitteilungen' + (mOffen ? ' <span class="ak-zahl">' + mOffen + '</span>' : ''), h === 'mitteilungen']);
-    punkte.push(['profil', 'nutzer', 'Profil', h === 'profil']);
-    if (istAdmin()) {
-      punkte.push(['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner'), 'ak-nav-admin']);
-      punkte.push(['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')]);
-      punkte.push(['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter']);
-      punkte.push(['admin/routen', 'karte', 'Routen', h === 'admin' && p[1] === 'routen']);
-      punkte.push(['admin/crm', 'laden', 'CRM', h === 'admin' && p[1] === 'crm']);
-      punkte.push(['admin/inhalte', 'stift', 'Inhalte', h === 'admin' && /inhalte|lektion|beitrag/.test(p[1] || '')]);
-      punkte.push(['admin/mitteilungen', 'brief', 'Mitteilungen', h === 'admin' && p[1] === 'mitteilungen']);
-      punkte.push(['admin/meldungen', 'glocke', 'Meldungen' + (meld ? ' <span class="ak-zahl">' + meld + '</span>' : ''), h === 'admin' && p[1] === 'meldungen']);
-    }
+    var P = {
+      start: ['', 'home', 'Übersicht', h === ''],
+      dashboard: ['dashboard', 'tacho', 'Dashboard', h === 'dashboard'],
+      lektionen: ['lektionen', 'buch', 'Lektionen', h === 'lektionen' || h === 'lektion'],
+      neuigkeiten: ['neuigkeiten', 'megafon', 'Neuigkeiten' + (neu ? ' <span class="ak-zahl">' + neu + '</span>' : ''), h === 'neuigkeiten' || h === 'beitrag'],
+      route: ['route', 'karte', 'Meine Route', h === 'route'],
+      mitteilungenPartner: ['mitteilungen', 'brief', 'Mitteilungen' + (mOffen ? ' <span class="ak-zahl">' + mOffen + '</span>' : ''), h === 'mitteilungen'],
+      profil: ['profil', 'nutzer', 'Profil', h === 'profil'],
+      partner: ['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner')],
+      team: ['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')],
+      callcenter: ['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter'],
+      routen: ['admin/routen', 'karte', 'Routen', h === 'admin' && p[1] === 'routen'],
+      crm: ['admin/crm', 'laden', 'CRM', h === 'admin' && p[1] === 'crm'],
+      inhalte: ['admin/inhalte', 'stift', 'Inhalte', h === 'admin' && /inhalte|lektion|beitrag/.test(p[1] || '')],
+      mitteilungenAdmin: ['admin/mitteilungen', 'brief', 'Mitteilungen', h === 'admin' && p[1] === 'mitteilungen'],
+      meldungen: ['admin/meldungen', 'glocke', 'Meldungen' + (meld ? ' <span class="ak-zahl">' + meld + '</span>' : ''), h === 'admin' && p[1] === 'meldungen']
+    };
+    /* Reihenfolge: Admin nach Wunsch der Vertriebsleitung, Partner wie gehabt */
+    var reihe = istAdmin()
+      ? ['start', 'team', 'partner', 'routen', 'callcenter', 'lektionen', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
+      : ['start', 'dashboard', 'lektionen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil'];
+    var punkte = reihe.map(function (k) { return P[k]; });
     nav.innerHTML = punkte.map(function (x) {
       return '<a href="#/' + x[0] + '" class="' + (x[3] ? 'is-active ' : '') + (x[4] || '') + '"' +
         (x[3] ? ' aria-current="page"' : '') + '>' + ico(x[1]) + x[2] + '</a>';
