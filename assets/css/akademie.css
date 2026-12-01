@@ -467,7 +467,9 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 }
 .ak-fifa-name { margin-top: 10px; padding-bottom: 6px; width: 100%; text-align: center; font-weight: 900; letter-spacing: .06em;
   border-bottom: 1px solid rgba(0, 0, 0, .18); font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ak-fifa-werte { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; margin-top: 8px; font-size: .82rem; font-weight: 700; letter-spacing: .04em; }
+.ak-fifa-werte { display: grid; gap: 2px; margin-top: 8px; width: 100%; padding-inline: 6px; font-size: .78rem; font-weight: 700; }
+.ak-fifa-werte div { display: flex; align-items: baseline; gap: 8px; }
+.ak-fifa-werte span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-fifa-werte b { font-weight: 900; font-size: .95rem; font-variant-numeric: tabular-nums; display: inline-block; min-width: 1.4em; }
 .ak-ovr { display: inline-grid; place-items: center; min-width: 34px; height: 26px; padding: 0 6px; border-radius: 7px; font-weight: 900; font-size: .85rem; color: #2a1f06; }
 .ak-ovr.gold { background: linear-gradient(160deg, #f6e3a6, #c99a2e); }
@@ -475,15 +477,15 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-ovr.bronze { background: linear-gradient(160deg, #f0c9a0, #b4733f); color: #2a1608; }
 
 /* Netzdiagramm */
-.ak-radar { width: 100%; max-width: 420px; min-width: 260px; margin-inline: auto; display: block; overflow: visible; }
+.ak-radar { width: 100%; max-width: 480px; min-width: 260px; margin-inline: auto; display: block; overflow: visible; }
 .ak-radar .ring { fill: none; stroke: var(--line); stroke-width: 1; }
 .ak-radar .achse { stroke: var(--line); stroke-width: 1; }
 .ak-radar .form { fill: var(--brass-soft); stroke: var(--brass); stroke-width: 2; stroke-linejoin: round; }
 .ak-radar .punkt { fill: var(--brass); stroke: var(--surface); stroke-width: 2; }
 .ak-radar .treffer { fill: transparent; cursor: help; }
 .ak-radar .marke:hover .punkt { r: 6; }
-.ak-radar text { font-size: 12px; fill: var(--txt-2); font-weight: 700; }
-.ak-radar .kurz { letter-spacing: .06em; }
+.ak-radar text { font-size: 16px; fill: var(--txt-2); font-weight: 700; }
+.ak-radar .kurz { letter-spacing: 0; }
 .ak-radar .wert { fill: var(--txt); font-weight: 900; font-variant-numeric: tabular-nums; }
 
 .ak-sw { display: grid; gap: 18px; }
@@ -663,3 +665,7 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-kz-drei div { display: grid; gap: 2px; }
 .ak-kz-drei b { font-size: 1.7rem; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .ak-kz-drei span { font-size: .74rem; font-weight: 700; color: var(--txt-3); line-height: 1.25; }
+
+/* Foto auf der Spielerkarte */
+.ak-fifa-foto { width: 104px; height: 104px; padding: 0; object-fit: cover; object-position: center 30%;
+  border: 3px solid rgba(255, 255, 255, .55); box-shadow: 0 6px 16px rgba(0, 0, 0, .22); background: rgba(255, 255, 255, .28); }
