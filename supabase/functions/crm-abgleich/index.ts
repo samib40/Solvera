@@ -202,6 +202,32 @@ Deno.serve(async (req) => {
 
     const token = await crmAnmelden();
 
+    if (body.modus === 'termine') {
+      // Kalender erkunden: nur Zählungen und Feldnamen, keine Kundendaten
+      const von = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+      const bis = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      const versuche: Record<string, number> = {};
+      let r: Response | null = null;
+      for (const pfad of ['/appointments/list/', '/appointments/', '/scc/appointments/list/', '/route-planner/days/', '/route-planner/day/']) {
+        const x = await fetch(`${CRM}/api${pfad}?date_from=${von}&date_to=${bis}&page=1&page_size=500`,
+          { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+        versuche[pfad] = x.status;
+        if (x.ok && !r) r = x; else await x.body?.cancel();
+      }
+      if (!r) return antwort({ ok: false, versuche });
+      const j: any = await r.json().catch(() => ({}));
+      const liste = listeAus(j);
+      const zaehl = (f: (x: any) => string) => liste.reduce((m: Record<string, number>, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
+      const datumFeld = ['start', 'start_at', 'starts_at', 'date', 'datum', 'scheduled_at'].find((f) => liste[0]?.[f]) || '';
+      return antwort({ ok: r.ok, http: r.status, versuche, von, bis, anzahl: liste.length,
+        gesamt: j?.data?.count ?? j?.count ?? j?.data?.total ?? null,
+        felder: liste[0] ? Object.keys(liste[0]).sort() : [], datumFeld,
+        status: zaehl((x) => String(x.status ?? '(leer)')), art: zaehl((x) => String(x.appointment_type ?? '(leer)')),
+        berater: zaehl((x) => String(x.assigned_to_name ?? '(leer)')),
+        erstelltVon: zaehl((x) => String(x.created_by_name ?? x.erstellt_von_name ?? '(leer)')),
+        tage: zaehl((x) => String(x[datumFeld] ?? '').slice(0, 10)) });
+    }
+
     if (body.modus === 'gebiete') {
       // Übersicht: welche Mitarbeiter haben wie viele Gebiete (nur Zählungen, keine Adressen)
       const r = await fetch(`${CRM}/api/territories/`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
