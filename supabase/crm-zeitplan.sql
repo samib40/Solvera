@@ -12,8 +12,8 @@ create extension if not exists pg_net with schema extensions;
 
 select cron.unschedule('crm-abgleich') where exists (select 1 from cron.job where jobname = 'crm-abgleich');
 
--- Jede Nacht um 2:15 Uhr (UTC, also 3:15 Uhr Winterzeit / 4:15 Uhr Sommerzeit)
-select cron.schedule('crm-abgleich', '15 2 * * *', $$
+-- Jede Stunde (Minute 7)
+select cron.schedule('crm-abgleich', '7 * * * *', $$
   select net.http_post(
     url     := 'https://PROJEKT.supabase.co/functions/v1/crm-abgleich',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-geheimnis', 'GEHEIMNIS'),

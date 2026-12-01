@@ -116,7 +116,9 @@
     frage: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>',
     tacho: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
     pokal: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0ZM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
-    brief: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'
+    brief: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    telefon: '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
+    auto: '<path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>'
   };
   function ico(n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICO[n] + '</svg>';
@@ -277,6 +279,7 @@
     if (istAdmin()) {
       punkte.push(['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner'), 'ak-nav-admin']);
       punkte.push(['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')]);
+      punkte.push(['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter']);
       punkte.push(['admin/crm', 'laden', 'CRM', h === 'admin' && p[1] === 'crm']);
       punkte.push(['admin/inhalte', 'stift', 'Inhalte', h === 'admin' && /inhalte|lektion|beitrag/.test(p[1] || '')]);
       punkte.push(['admin/mitteilungen', 'brief', 'Mitteilungen', h === 'admin' && p[1] === 'mitteilungen']);
@@ -967,7 +970,7 @@
   }
 
   function vMeldungen() {
-    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief' };
+    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon' };
     var kannDesktop = window.Notification && Notification.permission === 'default';
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Meldungen</h1>' +
       '<p>Neue Registrierungen und abgeschlossene Videos. Per E-Mail kommen sie, sobald der Mail-Versand eingerichtet ist (siehe Anleitung).</p></div>' +
@@ -1688,6 +1691,119 @@
       fehlerZeigen(e);
     } finally { crmLaeuft = false; if (pfad()[1] === 'crm') vCrm(); }
   }
+
+  /* =======================================================================
+     ADMIN – Callcenter: Termine der Berater, Anrufliste, Fahrzeiten
+     ======================================================================= */
+  var CC = { daten: null, status: {}, fahrten: [], tag: null, laedt: false, fehler: '', geladenAm: null };
+  var MAX_FAHRT = 30;
+
+  function tagPlus(iso, n) { var d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return isoVon(d); }
+
+  async function ccLaden(zeigenDanach) {
+    CC.laedt = true; CC.fehler = '';
+    if (zeigenDanach) vCallcenter();
+    try {
+      var von = heuteIso(), bis = tagPlus(heuteIso(), 7);
+      var r = await Promise.all([D.crmAufrufen('callcenter', { von: von, bis: bis }), D.terminStatus(), D.terminFahrten()]);
+      if (!r[0] || !r[0].ok) throw Object.assign(new Error((r[0] && r[0].meldung) || 'Termine konnten nicht geladen werden.'), { anzeigen: true });
+      CC.daten = r[0]; CC.status = {};
+      (r[1] || []).forEach(function (x) { CC.status[String(x.termin_id)] = x; });
+      CC.fahrten = r[2] || [];
+      CC.geladenAm = new Date().toISOString();
+    } catch (e) { CC.fehler = e && e.anzeigen ? e.message : 'Termine konnten nicht geladen werden.'; }
+    finally { CC.laedt = false; if (pfad()[1] === 'callcenter') vCallcenter(); }
+  }
+
+  function ccTelefon(nr) {
+    if (!nr) return '';
+    return '<a class="ak-link nowrap" href="tel:' + esc(String(nr).replace(/[^\d+]/g, '')) + '">' + esc(nr) + '</a>';
+  }
+
+  function ccWarnungen(datum) {
+    return CC.fahrten.filter(function (f) { return f.datum === datum && f.minuten != null && f.minuten > MAX_FAHRT; });
+  }
+
+  function vCallcenter() {
+    if (!CC.tag) CC.tag = tagPlus(heuteIso(), 1);
+    if (!CC.daten && !CC.laedt && !CC.fehler) { ccLaden(true); return; }
+    var tag = CC.tag;
+    var termine = CC.daten ? CC.daten.termine : [];
+    var amTag = termine.filter(function (t) { return t.datum === tag; })
+      .sort(function (a, b) { return (a.zeit + a.berater).localeCompare(b.zeit + b.berater); });
+    var aktiv = amTag.filter(function (t) { return t.status !== 'abgesagt'; });
+    var angerufen = aktiv.filter(function (t) { return (CC.status[String(t.id)] || {}).angerufen; }).length;
+    var uebertragen = aktiv.filter(function (t) { return (CC.status[String(t.id)] || {}).uebertragen; }).length;
+    var warn = ccWarnungen(tag);
+    var tagName = new Date(tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    var morgen = tagPlus(heuteIso(), 1);
+
+    var html = '<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Callcenter</h1>' +
+      '<p>Termine von ' + esc((CC.daten && CC.daten.berater || []).join(', ') || 'den Beratern') + '. Am Vortag anrufen, danach im CRM „An Verkauf übertragen“ und hier abhaken.</p></div>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="cc-neu"' + (CC.laedt ? ' disabled' : '') + '>' + ico('laden') + (CC.laedt ? 'Lädt …' : 'Aktualisieren') + '</button></div>';
+
+    if (CC.fehler) html += '<div class="ak-hinweis" style="margin-bottom:18px"><strong>Fehler:</strong> ' + esc(CC.fehler) + '</div>';
+    if (CC.laedt && !CC.daten) { setzen(html + '<p class="ak-leer">Termine werden aus dem CRM geladen …</p>'); return; }
+
+    html += '<div class="ak-cc-tage" role="group" aria-label="Tag wählen">' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="cc-tag" data-wert="-1" aria-label="Vortag">' + ico('links') + '</button>' +
+      '<strong>' + esc(tagName) + (tag === morgen ? ' <span class="ak-tag woche">morgen</span>' : tag === heuteIso() ? ' <span class="ak-tag">heute</span>' : '') + '</strong>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="cc-tag" data-wert="1" aria-label="Folgetag">' + ico('rechts') + '</button>' +
+      (tag !== morgen ? '<button class="btn btn-ghost btn-sm" type="button" data-aktion="cc-tag" data-wert="morgen">Morgen</button>' : '') + '</div>';
+
+    html += '<div class="ak-kennzahlen">' +
+      '<div class="ak-kennzahl"><div class="v">' + aktiv.length + '</div><div class="k">Termine' + (amTag.length - aktiv.length ? ' (+' + (amTag.length - aktiv.length) + ' abgesagt)' : '') + '</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + angerufen + ' / ' + aktiv.length + '</div><div class="k">angerufen</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + uebertragen + ' / ' + aktiv.length + '</div><div class="k">an Verkauf übertragen</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + warn.length + '</div><div class="k">Fahrzeit-Warnungen</div></div></div>';
+
+    if (warn.length) {
+      html += '<section class="ak-karte ak-cc-warnung"><h2>' + ico('auto') + 'Fahrzeit über ' + MAX_FAHRT + ' Minuten</h2><ul>' + warn.map(function (f) {
+        return '<li><strong>' + esc(f.berater) + '</strong>: ' + esc(f.von_zeit) + ' Uhr (' + esc(f.von_ort) + ') → ' + esc(f.bis_zeit) + ' Uhr (' + esc(f.bis_ort) + ') <b>ca. ' + f.minuten + ' Min.</b></li>';
+      }).join('') + '</ul></section>';
+    }
+
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Anrufliste · ' + esc(tagName) + '</h2></div>' +
+      (amTag.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-cc-liste"><thead><tr><th>Uhrzeit</th><th>Berater</th><th>Kunde</th><th>Telefon</th><th>Ort</th><th>Art</th><th>Angerufen</th><th>An Verkauf übertragen</th></tr></thead><tbody>' +
+        amTag.map(function (t) {
+          var st = CC.status[String(t.id)] || {};
+          var abgesagt = t.status === 'abgesagt';
+          return '<tr class="' + (abgesagt ? 'ak-cc-abgesagt' : '') + '"><td class="zahlen"><b>' + esc(t.zeit) + '</b></td><td>' + esc(t.berater) + '</td>' +
+            '<td><strong>' + esc(t.vorname + ' ' + t.nachname) + '</strong>' + (abgesagt ? '<small class="ak-tag err">abgesagt' + (t.absagegrund ? ': ' + esc(t.absagegrund) : '') + '</small>' : '') + '</td>' +
+            '<td>' + (ccTelefon(t.mobil) || '') + (t.mobil && t.telefon ? '<br>' : '') + (ccTelefon(t.telefon) || '') + (!t.mobil && !t.telefon ? '<span class="muted">–</span>' : '') + '</td>' +
+            '<td>' + esc([t.plz, t.ort].filter(Boolean).join(' ')) + (t.strasse ? '<small>' + esc(t.strasse) + '</small>' : '') + '</td>' +
+            '<td>' + esc(t.art || '') + '</td>' +
+            '<td>' + (abgesagt ? '' : '<input type="checkbox" class="ak-cc-haken" data-cc-feld="angerufen" data-id="' + esc(t.id) + '" aria-label="Angerufen"' + (st.angerufen ? ' checked' : '') + '>') + '</td>' +
+            '<td>' + (abgesagt ? '' : '<input type="checkbox" class="ak-cc-haken" data-cc-feld="uebertragen" data-id="' + esc(t.id) + '" aria-label="An Verkauf übertragen"' + (st.uebertragen ? ' checked' : '') + '>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="ak-leer">An diesem Tag hat keiner der Berater einen Termin.</p>') + '</section>';
+
+    // Kalender: nächste 7 Tage, je Berater
+    var berater = (CC.daten && CC.daten.berater) || [];
+    var tage = []; for (var i = 0; i < 7; i++) tage.push(tagPlus(heuteIso(), i));
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Kalender · nächste 7 Tage</h2>' +
+      (CC.geladenAm ? '<span class="tiny">Stand ' + datum(CC.geladenAm, true) + '</span>' : '') + '</div><div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-cc-kalender"><thead><tr><th>Tag</th>' +
+      berater.map(function (b) { return '<th>' + esc(b) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      tage.map(function (d) {
+        return '<tr' + (d === tag ? ' class="ak-cc-aktiv"' : '') + '><td class="nowrap"><button type="button" class="ak-link" data-aktion="cc-tag" data-wert="=' + d + '">' +
+          esc(new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })) + '</button></td>' +
+          berater.map(function (b) {
+            var l = termine.filter(function (t) { return t.datum === d && klein2(t.berater) === klein2(b); });
+            return '<td>' + (l.length ? l.map(function (t, k) {
+              var f = k > 0 ? CC.fahrten.filter(function (x) { return x.datum === d && klein2(x.berater) === klein2(b) && x.bis_zeit === t.zeit; })[0] : null;
+              return (f && f.minuten != null ? '<span class="ak-cc-fahrt' + (f.minuten > MAX_FAHRT ? ' zu-weit' : '') + '">' + ico('auto') + f.minuten + ' Min.</span>' : '') +
+                '<div class="ak-cc-termin' + (t.status === 'abgesagt' ? ' abgesagt' : '') + '"><b>' + esc(t.zeit) + '</b> ' + esc(t.ort || t.plz || '') + '<small>' + esc(t.art || '') + (t.status === 'abgesagt' ? ' · abgesagt' : '') + '</small></div>';
+            }).join('') : '<span class="muted">–</span>') + '</td>';
+          }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div></section>';
+
+    html += '<section class="ak-karte mt-24"><h2>Einstellungen</h2><form class="ak-formular mt-16" data-form="cc-berater" novalidate>' +
+      '<div class="field"><label for="cc-berater">Berater im Callcenter (ein Name je Zeile, genau wie im CRM)</label><textarea class="textarea" id="cc-berater" name="berater" style="min-height:110px">' +
+      esc(berater.join('\n')) + '</textarea></div><p class="hilfe">Die Akademie prüft stündlich die Fahrzeiten zwischen den Terminen dieser Berater (Warnung ab ' + MAX_FAHRT +
+      ' Min. Fahrt oder bei Überschneidungen) und erinnert ab 18 Uhr an alle Termine für morgen, die noch nicht als „an Verkauf übertragen“ abgehakt sind.</p>' +
+      '<div class="form-msg err" role="alert"></div><div><button class="btn btn-primary btn-sm" type="submit">Speichern</button></div></form></section>';
+    setzen(html);
+  }
+  function klein2(x) { return String(x || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   /* =======================================================================
      Router
      ======================================================================= */
@@ -1733,6 +1849,7 @@
         else if (p[1] === 'bewertung') vBewertung(p[2]);
         else if (p[1] === 'mitteilungen') vMitteilungenAdmin();
         else if (p[1] === 'crm') vCrm();
+        else if (p[1] === 'callcenter') vCallcenter();
         else vNichtGefunden();
         break;
       default: vNichtGefunden();
@@ -1870,6 +1987,13 @@
     toast('Notizen gespeichert.');
     geheZu('admin/leistung/' + b.nutzer_id);
   };
+  FORMULARE['cc-berater'] = async function (form, w) {
+    var namen = String(w.berater || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!namen.length) return formFehler(form, 'Bitte mindestens einen Berater eintragen.');
+    await D.einstellungSpeichern('callcenter_berater', { namen: namen });
+    toast('Gespeichert. Termine werden neu geladen.');
+    await ccLaden(true);
+  };
   FORMULARE['crm-regeln'] = async function (form) {
     var regeln = Array.prototype.map.call(form.querySelectorAll('input[name="regel"]:checked'), function (i) { return i.value; });
     await D.einstellungSpeichern('crm_storno', { regeln: regeln });
@@ -2002,6 +2126,14 @@
     },
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
+    'cc-neu': function () { return ccLaden(true); },
+    'cc-tag': function (el) {
+      var w = el.getAttribute('data-wert');
+      if (w === 'morgen') CC.tag = tagPlus(heuteIso(), 1);
+      else if (w.charAt(0) === '=') CC.tag = w.slice(1);
+      else CC.tag = tagPlus(CC.tag || heuteIso(), Number(w));
+      vCallcenter();
+    },
     'crm-pruefen': function () { return crmStarten('pruefen'); },
     'team-zeit': function (el) { team.zeit = el.getAttribute('data-wert'); vTeam(); },
     leistung: function (el) { geheZu('admin/leistung/' + el.getAttribute('data-id')); },
@@ -2073,6 +2205,12 @@
     if (e.target.getAttribute('data-aktion-change') === 'art') artFelder(e.target.value);
     if (e.target.id === 'video_datei') videoHochladen(e.target);
     if (e.target.hasAttribute('data-team-sort')) { team.sort = e.target.value; vTeam(); }
+    if (e.target.hasAttribute('data-cc-feld')) {
+      var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};
+      ccDaten[ccFeld] = ccWert;
+      CC.status[String(ccId)] = Object.assign({ termin_id: ccId }, CC.status[String(ccId)] || {}, ccDaten);
+      D.terminStatusSetzen(ccId, ccDaten).then(function () { var y = window.scrollY; vCallcenter(); window.scrollTo(0, y); }).catch(function (err) { e.target.checked = !ccWert; fehlerZeigen(err); });
+    }
     if (e.target.hasAttribute('data-crm-name')) {
       var crmName = e.target.getAttribute('data-crm-name'), pid = e.target.value;
       var vorher = S.profile.filter(function (p) { return p.crm_name && p.crm_name.toLowerCase() === crmName.toLowerCase(); });

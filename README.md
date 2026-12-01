@@ -135,7 +135,7 @@ einen Hinweis.
 
 ### CRM-Abgleich (Horizon CRM von Energie Plus)
 
-Jede Nacht meldet sich die Edge Function `crm-abgleich` mit hinterlegten Zugangsdaten
+Jede Stunde meldet sich die Edge Function `crm-abgleich` mit hinterlegten Zugangsdaten
 im Horizon CRM an (`/api/login/`), liest die Leads der letzten 90 Tage
 (`/api/leads/`) und zählt je Partner („Erstellt von“) und Tag die **Leads**, **Stornos** und die Verteilung
 auf Status, PV-Status (Absagegründe) und Kunden-Status. Gespeichert werden nur diese Zahlen (Tabelle `crm_zahlen`), keine
@@ -162,6 +162,30 @@ Einrichtung:
 Fehler steht dann unter Admin → CRM. Das Passwort liegt nur als Secret bei Supabase,
 nie auf der Website. Mit Energie Plus abstimmen, dass der automatische Abruf in
 Ordnung ist.
+
+### Callcenter (Admin)
+
+Menüpunkt **Callcenter**, nur für Admins. Zeigt die Termine der Berater aus dem
+Kalender des Horizon CRM (Standard: Biagio Tarantini, Stefan Pezzarossa, Marvin
+Wichmann, Nico Sandhaas – änderbar unten auf der Seite):
+
+* **Anrufliste** je Tag (Standard: morgen) mit Uhrzeit, Berater, Vor- und Nachname des
+  Kunden, Telefon/Mobil (antippbar), Ort, Terminart und Status. Häkchen **Angerufen**
+  und **An Verkauf übertragen** (Tabelle `termin_status`).
+* **Kalender** der nächsten 7 Tage je Berater mit Fahrzeit zwischen den Terminen.
+* **Fahrzeit-Prüfung** (stündlich): benachbarte Termine eines Beraters am selben Tag;
+  über 30 Min. Fahrt oder bei Überschneidung kommt eine Meldung. Koordinaten aus der
+  eigenen PLZ-Tabelle `plz_orte` (GeoNames, CC BY 4.0; einmal geladen mit Modus
+  `plz_laden`), Fahrzeit über den öffentlichen OSRM-Routendienst, ersatzweise geschätzt
+  aus der Luftlinie. Es wird keine Kundenadresse an fremde Dienste geschickt.
+* **Abend-Erinnerung** ab 18 Uhr: alle Termine für morgen, die noch nicht als „an
+  Verkauf übertragen“ abgehakt sind. Ob im CRM tatsächlich übertragen wurde, ist über
+  die Schnittstelle nicht erkennbar – deshalb das Häkchen.
+
+Kundendaten werden nicht in der Akademie gespeichert, sondern beim Öffnen der Seite
+live aus dem CRM geladen (Edge Function, Modus `callcenter`, nur für Admins).
+
+Der **CRM-Abgleich läuft stündlich** (Minute 7, `supabase/crm-zeitplan.sql`).
 
 ### Demo-Modus
 

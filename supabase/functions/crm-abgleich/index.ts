@@ -11,7 +11,12 @@
 //    { "modus": "pruefen" }   zeigt Felder, Status-Werte und Namen aus dem CRM
 //                             (ohne Kundendaten), speichert nichts
 //    { "modus": "abgleich" }  zählt und speichert (Standard), inkl. Türen aus
-//                             der Gebietsplanung (Zuwachs seit dem letzten Lauf)
+//                             der Gebietsplanung (Zuwachs seit dem letzten Lauf),
+//                             Fahrzeit-Prüfung der Berater-Termine und
+//                             Abend-Erinnerung „an Verkauf übertragen“ (ab 18 Uhr)
+//    { "modus": "callcenter", "von": "JJJJ-MM-TT", "bis": "…" }
+//                             Termine der Berater mit Kundendaten (nur Admin,
+//                             live aus dem CRM, wird nicht gespeichert)
 //    { "tage": 90 }           Zeitraum, Standard 90 Tage
 //
 //  Erlaubt für: angemeldete Admins der Akademie (Authorization: Bearer <Token>)
@@ -121,6 +126,9 @@ function berlinHeute(): { datum: string; stunde: number } {
   const t = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' });   // "2026-11-27 02:15:00"
   return { datum: t.slice(0, 10), stunde: Number(t.slice(11, 13)) };
 }
+function berlinDatum(ms: number): string {
+  return new Date(ms).toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).slice(0, 10);
+}
 function tagDavor(iso: string): string {
   const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10);
 }
@@ -132,9 +140,9 @@ async function tuerenAbgleichen(token: string, zuordnung: Map<string, string>, p
   const alt = await db('gebiet_stand?select=gebiet_id,by_status');
   const vorher = new Map<string, Record<string, number>>(alt.map((x: any) => [String(x.gebiet_id), x.by_status || {}]));
 
-  // Nachts (vor 12 Uhr) gehört der Zuwachs zum Vortag
-  const jetzt = berlinHeute();
-  const datum = jetzt.stunde < 12 ? tagDavor(jetzt.datum) : jetzt.datum;
+  // Stündlicher Lauf: der Zuwachs gehört zum Tag von vor einer halben Stunde
+  // (der Lauf kurz nach Mitternacht zählt also noch zum Vortag)
+  const datum = berlinDatum(Date.now() - 30 * 60000);
 
   const proNutzer = new Map<string, { tueren: number; werte: Record<string, number> }>();
   const ohneZuordnung: Record<string, number> = {};
@@ -190,8 +198,243 @@ async function tuerenAbgleichen(token: string, zuordnung: Map<string, string>, p
   };
 }
 
+// ---------- Termine (Kalender) ----------
+const STANDARD_BERATER = ['Biagio Tarantini', 'Stefan Pezzarossa', 'Marvin Wichmann', 'Nico Sandhaas'];
+const MAX_FAHRMINUTEN = 30;
+let START = Date.now();
+const restSekunden = () => 135 - (Date.now() - START) / 1000;   // Supabase bricht nach 150 s ab
+
+async function beraterListe(): Promise<string[]> {
+  const e = await db('einstellungen?select=wert&schluessel=eq.callcenter_berater');
+  const l = e?.[0]?.wert?.namen;
+  return Array.isArray(l) && l.length ? l : STANDARD_BERATER;
+}
+
+async function termineHolen(token: string, von: string, bis: string): Promise<any[]> {
+  const alle: any[] = [];
+  for (let seite = 1; seite <= 20; seite++) {
+    const r = await fetch(`${CRM}/api/appointments/?date_from=${von}&date_to=${bis}&page=${seite}&page_size=500`,
+      { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    if (!r.ok) throw new Error(`Termine konnten nicht geladen werden (Status ${r.status}).`);
+    const l = listeAus(await r.json());
+    alle.push(...l);
+    if (l.length < 500) break;
+  }
+  return alle.filter((t) => { const d = String(t.scheduled_at || '').slice(0, 10); return d >= von && d <= bis; });
+}
+
+/* Termin-Zeit in Berliner Ortszeit (das CRM liefert ISO mit Zeitzone) */
+function ortszeit(iso: string): { datum: string; zeit: string } {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return { datum: String(iso).slice(0, 10), zeit: String(iso).slice(11, 16) };
+  const t = d.toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' });
+  return { datum: t.slice(0, 10), zeit: t.slice(11, 16) };
+}
+
+async function leadsZuTerminen(token: string, termine: any[], vorhanden?: any[]): Promise<Map<string, any>> {
+  const ids = [...new Set(termine.map((t) => t.lead_id).filter(Boolean))];
+  const karte = new Map<string, any>();
+  const liste = vorhanden || await alleLeads(token, new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10));
+  for (const l of liste) karte.set(String(l.id), l);
+  for (const id of ids) {
+    if (karte.has(String(id))) continue;
+    const r = await fetch(`${CRM}/api/leads/${id}/`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    if (r.ok) { const j: any = await r.json().catch(() => ({})); karte.set(String(id), j?.data ?? j); }
+  }
+  return karte;
+}
+
+async function sha(text: string): Promise<string> {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/* Koordinaten aus der eigenen PLZ-Tabelle (GeoNames): erst PLZ + Ort(steil),
+   sonst Mittelpunkt der PLZ. Es wird keine Kundenadresse nach außen geschickt. */
+const plzCache = new Map<string, { lat: number; lng: number } | null>();
+async function koordinaten(lead: any): Promise<{ lat: number; lng: number } | null> {
+  const plz = String(lead?.zip_code || '').trim();
+  const ort = klein(String(lead?.city || '')).replace(/^\d{5}\s*/, '');
+  if (!/^\d{5}$/.test(plz)) return null;
+  const k = `${plz}|${ort}`;
+  if (plzCache.has(k)) return plzCache.get(k)!;
+  const zeilen = await db(`plz_orte?select=ort,lat,lng&plz=eq.${plz}`);
+  let treffer: any = null;
+  if (zeilen?.length) {
+    treffer = zeilen.find((z: any) => klein(z.ort) === ort)
+      || zeilen.find((z: any) => ort && (klein(z.ort).includes(ort) || ort.includes(klein(z.ort))))
+      || { lat: zeilen.reduce((a: number, z: any) => a + z.lat, 0) / zeilen.length, lng: zeilen.reduce((a: number, z: any) => a + z.lng, 0) / zeilen.length };
+  }
+  const erg = treffer ? { lat: Number(treffer.lat), lng: Number(treffer.lng) } : null;
+  plzCache.set(k, erg);
+  return erg;
+}
+
+/* Einmalig: deutsche PLZ mit Orten und Koordinaten von GeoNames laden (DE.zip) */
+async function plzLaden() {
+  const r = await fetch('https://download.geonames.org/export/zip/DE.zip');
+  if (!r.ok) throw new Error(`GeoNames nicht erreichbar (Status ${r.status}).`);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  // Zentrales Verzeichnis finden (End of Central Directory)
+  let eocd = buf.length - 22;
+  while (eocd > 0 && dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+  const anzahl = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  let text = '';
+  for (let i = 0; i < anzahl; i++) {
+    const methode = dv.getUint16(p + 10, true), groesse = dv.getUint32(p + 20, true);
+    const nLen = dv.getUint16(p + 28, true), xLen = dv.getUint16(p + 30, true), kLen = dv.getUint16(p + 32, true);
+    const offset = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(buf.slice(p + 46, p + 46 + nLen));
+    if (name === 'DE.txt') {
+      const lnLen = dv.getUint16(offset + 26, true), lxLen = dv.getUint16(offset + 28, true);
+      const daten = buf.slice(offset + 30 + lnLen + lxLen, offset + 30 + lnLen + lxLen + groesse);
+      if (methode === 0) text = new TextDecoder().decode(daten);
+      else text = await new Response(new Blob([daten]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+    p += 46 + nLen + xLen + kLen;
+  }
+  if (!text) throw new Error('DE.txt nicht im Archiv gefunden.');
+  const zeilen = new Map<string, any>();
+  for (const z of text.split('\n')) {
+    const f = z.split('\t');
+    if (f.length < 11 || !/^\d{5}$/.test(f[1])) continue;
+    const k = `${f[1]}|${f[2]}`;
+    if (!zeilen.has(k)) zeilen.set(k, { plz: f[1], ort: f[2], lat: Number(f[9]), lng: Number(f[10]) });
+  }
+  const alle = [...zeilen.values()];
+  for (let i = 0; i < alle.length; i += 1000) {
+    await db('plz_orte?on_conflict=plz,ort', { methode: 'POST', daten: alle.slice(i, i + 1000), prefer: 'resolution=merge-duplicates' });
+  }
+  return alle.length;
+}
+
+function luftlinieKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const r = (x: number) => x * Math.PI / 180, R = 6371;
+  const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/* Fahrzeit per OSRM; fällt der Dienst aus, Schätzung aus Luftlinie × 1,3 bei 55 km/h */
+async function fahrminuten(a: { lat: number; lng: number }, b: { lat: number; lng: number }): Promise<number> {
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`,
+      { headers: { 'User-Agent': 'SolveraAkademie/1.0' } });
+    const j: any = await r.json();
+    if (j?.routes?.[0]?.duration != null) return Math.round(j.routes[0].duration / 60);
+  } catch { /* Schätzung */ }
+  return Math.round(luftlinieKm(a, b) * 1.3 / 55 * 60);
+}
+
+const ortVon = (l: any) => [l?.zip_code, l?.city].filter(Boolean).join(' ');
+
+async function einmalig(schluessel: string): Promise<boolean> {
+  const r = await db(`hinweise_gesendet?select=schluessel&schluessel=eq.${encodeURIComponent(schluessel)}`);
+  if (r?.length) return false;
+  await db('hinweise_gesendet', { methode: 'POST', daten: { schluessel } });
+  return true;
+}
+
+/* Fahrzeiten prüfen (heute bis +7 Tage) und abends an die Übertragung erinnern */
+async function termineAbgleichen(token: string, vorhandeneLeads?: any[]) {
+  const heute = berlinDatum(Date.now());
+  const bis = berlinDatum(Date.now() + 7 * 86400000);
+  const berater = await beraterListe();
+  const istBerater = (n: string) => berater.some((b) => klein(b) === klein(n || ''));
+  const termine = (await termineHolen(token, heute, bis)).filter((t) => t.status !== 'abgesagt' && istBerater(t.assigned_to_name));
+  const leads = await leadsZuTerminen(token, termine, vorhandeneLeads);
+  let offenGeblieben = 0;
+
+  // Abends ab 18 Uhr einmal erinnern: Termine für morgen an den Verkauf übertragen
+  const jetzt = berlinHeute();
+  let erinnert = false;
+  if (jetzt.stunde >= 18) {
+    const morgen = berlinDatum(Date.now() + 86400000);
+    const morgenTermine = termine.filter((t) => ortszeit(t.scheduled_at).datum === morgen);
+    if (morgenTermine.length) {
+      const st = await db(`termin_status?select=termin_id,uebertragen&termin_id=in.(${morgenTermine.map((t) => t.id).join(',')})`);
+      const fertig = new Set(st.filter((x: any) => x.uebertragen).map((x: any) => String(x.termin_id)));
+      const offen = morgenTermine.filter((t) => !fertig.has(String(t.id)));
+      if (offen.length && await einmalig(`erinnerung-${morgen}`)) {
+        erinnert = true;
+        const proBerater: Record<string, number> = {};
+        offen.forEach((t) => { proBerater[t.assigned_to_name] = (proBerater[t.assigned_to_name] || 0) + 1; });
+        await db('meldungen', { methode: 'POST', daten: { art: 'erinnerung', text:
+          `Erinnerung: ${offen.length} Termin${offen.length === 1 ? '' : 'e'} für morgen noch nicht als „an Verkauf übertragen“ abgehakt (` +
+          Object.entries(proBerater).map(([n, z]) => `${n} ${z}`).join(', ') + '). Bitte im CRM übertragen und im Callcenter abhaken.' } });
+      }
+    }
+  }
+  // je Berater und Tag nach Uhrzeit sortieren und benachbarte Termine vergleichen
+  const gruppen = new Map<string, any[]>();
+  for (const t of termine) {
+    const o = ortszeit(t.scheduled_at);
+    const k = `${t.assigned_to_name}|${o.datum}`;
+    (gruppen.get(k) || gruppen.set(k, []).get(k)!).push({ ...t, _o: o });
+  }
+  let warnungen = 0, geprueft = 0;
+  for (const [k, liste] of gruppen) {
+    liste.sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
+    for (let i = 1; i < liste.length; i++) {
+      const a = liste[i - 1], b = liste[i];
+      const la = leads.get(String(a.lead_id)), lb = leads.get(String(b.lead_id));
+      // Überschneidung: nächster Termin beginnt, bevor der vorige vorbei ist
+      const abstand = (new Date(b.scheduled_at).getTime() - new Date(a.scheduled_at).getTime()) / 60000;
+      if (abstand < (Number(a.duration_minutes) || 60) && await einmalig(`ueberschneidung-${a.id}-${b.id}`)) {
+        warnungen++;
+        const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        await db('meldungen', { methode: 'POST', daten: { art: 'fahrzeit', text:
+          `Überschneidung ${a.assigned_to_name}, ${tag}: Termin ${a._o.zeit} Uhr (${ortVon(la)}) und ${b._o.zeit} Uhr (${ortVon(lb)}) liegen nur ${Math.max(0, Math.round(abstand))} Min. auseinander.` } });
+      }
+      const ka = la ? await koordinaten(la) : null, kb = lb ? await koordinaten(lb) : null;
+      const schluessel = `${a.id}-${b.id}`;
+      const zeile: any = { schluessel, berater: a.assigned_to_name, datum: a._o.datum, von_zeit: a._o.zeit, bis_zeit: b._o.zeit,
+        von_ort: ortVon(la), bis_ort: ortVon(lb), minuten: null, luftlinie_km: null, berechnet_am: new Date().toISOString() };
+      if (ka && kb) {
+        if (restSekunden() < 15) { offenGeblieben++; continue; }
+        zeile.luftlinie_km = Math.round(luftlinieKm(ka, kb) * 10) / 10;
+        zeile.minuten = await fahrminuten(ka, kb);
+        geprueft++;
+        if (zeile.minuten > MAX_FAHRMINUTEN && await einmalig(`fahrt-${schluessel}-${zeile.minuten > 45 ? 'x' : 'y'}`)) {
+          warnungen++;
+          const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+          await db('meldungen', { methode: 'POST', daten: { art: 'fahrzeit', text:
+            `Fahrzeit-Warnung ${a.assigned_to_name}, ${tag}: ${a._o.zeit} Uhr (${zeile.von_ort}) → ${b._o.zeit} Uhr (${zeile.bis_ort}) ca. ${zeile.minuten} Min. Fahrt – mehr als ${MAX_FAHRMINUTEN} Min.` } });
+        }
+      }
+      await db('termin_fahrten?on_conflict=schluessel', { methode: 'POST', daten: zeile, prefer: 'resolution=merge-duplicates' });
+    }
+  }
+
+  return { termine: termine.length, geprueft, warnungen, erinnert, offenGeblieben };
+}
+
+/* Daten für die Callcenter-Seite (nur Admin): Termine mit Kundendaten, live aus dem CRM */
+async function callcenterDaten(token: string, von: string, bis: string) {
+  const berater = await beraterListe();
+  const istBerater = (n: string) => berater.some((b) => klein(b) === klein(n || ''));
+  const termine = (await termineHolen(token, von, bis)).filter((t) => istBerater(t.assigned_to_name));
+  const leads = await leadsZuTerminen(token, termine);
+  return {
+    berater, von, bis,
+    termine: termine.map((t) => {
+      const l = leads.get(String(t.lead_id)) || {};
+      const o = ortszeit(t.scheduled_at);
+      return {
+        id: t.id, datum: o.datum, zeit: o.zeit, dauer: t.duration_minutes || null, berater: t.assigned_to_name,
+        art: t.appointment_type_display || t.appointment_type, status: t.status, absagegrund: t.cancel_reason_label || '',
+        vorname: l.first_name || '', nachname: l.last_name || '', telefon: l.phone || '', mobil: l.mobile_number || '',
+        strasse: l.address_line1 || '', plz: l.zip_code || '', ort: l.city || '', lead: t.lead_readable_id || '',
+      };
+    }).sort((a, b) => (a.datum + a.zeit).localeCompare(b.datum + b.zeit)),
+  };
+}
+
 // ---------- Ablauf ----------
 Deno.serve(async (req) => {
+  START = Date.now();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     if (!(await berechtigt(req))) return antwort({ ok: false, meldung: 'Nicht erlaubt.' }, 401);
@@ -202,30 +445,14 @@ Deno.serve(async (req) => {
 
     const token = await crmAnmelden();
 
-    if (body.modus === 'termine') {
-      // Kalender erkunden: nur Zählungen und Feldnamen, keine Kundendaten
-      const von = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-      const bis = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-      const versuche: Record<string, number> = {};
-      let r: Response | null = null;
-      for (const pfad of ['/appointments/list/', '/appointments/', '/scc/appointments/list/', '/route-planner/days/', '/route-planner/day/']) {
-        const x = await fetch(`${CRM}/api${pfad}?date_from=${von}&date_to=${bis}&page=1&page_size=500`,
-          { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-        versuche[pfad] = x.status;
-        if (x.ok && !r) r = x; else await x.body?.cancel();
-      }
-      if (!r) return antwort({ ok: false, versuche });
-      const j: any = await r.json().catch(() => ({}));
-      const liste = listeAus(j);
-      const zaehl = (f: (x: any) => string) => liste.reduce((m: Record<string, number>, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
-      const datumFeld = ['start', 'start_at', 'starts_at', 'date', 'datum', 'scheduled_at'].find((f) => liste[0]?.[f]) || '';
-      return antwort({ ok: r.ok, http: r.status, versuche, von, bis, anzahl: liste.length,
-        gesamt: j?.data?.count ?? j?.count ?? j?.data?.total ?? null,
-        felder: liste[0] ? Object.keys(liste[0]).sort() : [], datumFeld,
-        status: zaehl((x) => String(x.status ?? '(leer)')), art: zaehl((x) => String(x.appointment_type ?? '(leer)')),
-        berater: zaehl((x) => String(x.assigned_to_name ?? '(leer)')),
-        erstelltVon: zaehl((x) => String(x.created_by_name ?? x.erstellt_von_name ?? '(leer)')),
-        tage: zaehl((x) => String(x[datumFeld] ?? '').slice(0, 10)) });
+    if (body.modus === 'plz_laden') {
+      return antwort({ ok: true, modus: 'plz_laden', zeilen: await plzLaden() });
+    }
+
+    if (body.modus === 'callcenter') {
+      const von = /^\d{4}-\d{2}-\d{2}$/.test(body.von || '') ? body.von : berlinDatum(Date.now());
+      const bis = /^\d{4}-\d{2}-\d{2}$/.test(body.bis || '') ? body.bis : berlinDatum(Date.now() + 7 * 86400000);
+      return antwort({ ok: true, modus: 'callcenter', ...(await callcenterDaten(token, von, bis)) });
     }
 
     if (body.modus === 'gebiete') {
@@ -316,12 +543,15 @@ Deno.serve(async (req) => {
     // (Zuwachs je Status außer „nicht besucht“) zählen als geklingelte Türen
     // des zugewiesenen Mitarbeiters.
     const tuerenErgebnis = await tuerenAbgleichen(token, zuordnung, profile);
+    let terminErgebnis: any = null;
+    try { terminErgebnis = await termineAbgleichen(token, leads); }
+    catch (e) { terminErgebnis = { fehler: e instanceof Error ? e.message : String(e) }; }
 
     const meldung = regeln.length ? '' : 'Noch keine Storno-Status gewählt – Stornos werden als 0 gezählt.';
     await db('crm_abgleiche', { methode: 'POST', daten: {
       ok: true, leads: leads.length, zugeordnet, nicht_zugeordnet: fehlt,
       meldung: [meldung, tuerenErgebnis.meldung].filter(Boolean).join(' ') } });
-    return antwort({ ok: true, modus, ab, leads: leads.length, zugeordnet, nicht_zugeordnet: fehlt, meldung, tueren: tuerenErgebnis });
+    return antwort({ ok: true, modus, ab, leads: leads.length, zugeordnet, nicht_zugeordnet: fehlt, meldung, tueren: tuerenErgebnis, termine: terminErgebnis });
   } catch (e) {
     const meldung = e instanceof Error ? e.message : String(e);
     try { await db('crm_abgleiche', { methode: 'POST', daten: { ok: false, meldung } }); } catch { /* egal */ }

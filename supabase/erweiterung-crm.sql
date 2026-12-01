@@ -79,3 +79,50 @@ drop policy if exists tueren_lesen on public.tueren;
 create policy tueren_lesen on public.tueren for select using (nutzer_id = auth.uid() or public.ist_admin());
 grant select on public.tueren to authenticated;
 revoke all on public.gebiet_stand, public.tueren from anon;
+
+-- ---------- Callcenter: Termine der Berater ----------
+-- Häkchen je Termin (Termin-ID aus dem CRM): angerufen / an Verkauf übertragen
+create table if not exists public.termin_status (
+  termin_id        bigint primary key,
+  angerufen        boolean not null default false,
+  uebertragen      boolean not null default false,
+  aktualisiert_am  timestamptz not null default now()
+);
+-- Fahrzeit zwischen zwei aufeinanderfolgenden Terminen eines Beraters
+create table if not exists public.termin_fahrten (
+  schluessel   text primary key,          -- "<termin_a>-<termin_b>"
+  berater      text not null,
+  datum        date not null,
+  von_zeit     text not null,
+  bis_zeit     text not null,
+  von_ort      text not null default '',  -- nur PLZ und Ort
+  bis_ort      text not null default '',
+  minuten      int,
+  luftlinie_km numeric,
+  berechnet_am timestamptz not null default now()
+);
+-- Deutsche Postleitzahlen mit Orten und Koordinaten (GeoNames, CC BY 4.0),
+-- geladen von der Funktion crm-abgleich (Modus plz_laden)
+create table if not exists public.plz_orte (
+  plz  text not null,
+  ort  text not null,
+  lat  double precision not null,
+  lng  double precision not null,
+  primary key (plz, ort)
+);
+-- Bereits verschickte Hinweise (damit jede Warnung nur einmal kommt)
+create table if not exists public.hinweise_gesendet (
+  schluessel  text primary key,
+  zeit        timestamptz not null default now()
+);
+alter table public.termin_status     enable row level security;
+alter table public.termin_fahrten    enable row level security;
+alter table public.plz_orte          enable row level security;
+alter table public.hinweise_gesendet enable row level security;
+drop policy if exists termin_status_admin on public.termin_status;
+create policy termin_status_admin on public.termin_status for all using (public.ist_admin()) with check (public.ist_admin());
+drop policy if exists termin_fahrten_admin on public.termin_fahrten;
+create policy termin_fahrten_admin on public.termin_fahrten for select using (public.ist_admin());
+grant select, insert, update, delete on public.termin_status to authenticated;
+grant select on public.termin_fahrten to authenticated;
+revoke all on public.termin_status, public.termin_fahrten, public.plz_orte, public.hinweise_gesendet from anon;

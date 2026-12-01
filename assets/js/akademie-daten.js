@@ -332,9 +332,15 @@
       crmNameSpeichern: function (id, crmName) {
         return db('profile?id=eq.' + id, { methode: 'PATCH', daten: { crm_name: crmName }, kopf: hinterlegen() });
       },
-      crmAufrufen: function (modus) {
-        return angemeldet('/functions/v1/crm-abgleich', { methode: 'POST', daten: { modus: modus } });
+      crmAufrufen: function (modus, extra) {
+        return angemeldet('/functions/v1/crm-abgleich', { methode: 'POST', daten: Object.assign({ modus: modus }, extra || {}) });
       },
+      terminStatus: function () { return db('termin_status?select=*'); },
+      terminStatusSetzen: function (id, felder) {
+        return db('termin_status?on_conflict=termin_id', { methode: 'POST', daten: Object.assign({ termin_id: id, aktualisiert_am: new Date().toISOString() }, felder),
+          kopf: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+      },
+      terminFahrten: function () { return db('termin_fahrten?select=*&order=datum.asc,berater.asc,von_zeit.asc'); },
       gelesenSetzen: function (nutzerId, mitteilungId, antwort) {
         return db('mitteilung_gelesen?on_conflict=mitteilung_id,nutzer_id', {
           methode: 'POST', kopf: { Prefer: 'resolution=merge-duplicates,return=representation' },
@@ -532,6 +538,29 @@
           tx.onerror = function () { fehler(Fehler('Das Video konnte nicht gespeichert werden (Speicher voll?).')); };
         };
       });
+    }
+
+    /* Beispiel-Termine für das Callcenter (erfundene Kunden) */
+    function demoTermine() {
+      var tag = function (n) { var d = new Date(Date.now() + n * 86400000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+      var namen = [['Anna', 'Keller'], ['Peter', 'Schmid'], ['Laura', 'Becker'], ['Jonas', 'Wolf'], ['Sabine', 'Krüger'], ['Markus', 'Hahn'], ['Eva', 'Roth'], ['Frank', 'Vogel'], ['Julia', 'Lang'], ['Thomas', 'Brandt'], ['Nina', 'Graf'], ['Stefan', 'Ernst']];
+      var orte = [['76327', 'Pfinztal'], ['76137', 'Karlsruhe'], ['76829', 'Landau'], ['75175', 'Pforzheim'], ['76646', 'Bruchsal'], ['67655', 'Kaiserslautern'], ['55116', 'Mainz']];
+      var b = ['Biagio Tarantini', 'Stefan Pezzarossa', 'Marvin Wichmann', 'Nico Sandhaas'], zeiten = ['09:00', '11:00', '13:30', '16:00'];
+      var termine = [], fahrten = [], id = 9000, n = 0;
+      for (var t = 0; t <= 6; t++) b.forEach(function (be, bi) {
+        var anzahl = (t + bi) % 3 + 1, vorher = null;
+        for (var k = 0; k < anzahl; k++) {
+          var nm = namen[(n++) % namen.length], o = orte[(t + bi + k * 2) % orte.length];
+          var e = { id: ++id, datum: tag(t), zeit: zeiten[k], dauer: 90, berater: be, art: k === 0 && t % 2 ? 'Telefonat' : 'Ersttermin', status: (t === 2 && k === 1) ? 'abgesagt' : 'geplant',
+                    absagegrund: (t === 2 && k === 1) ? 'Kunde verhindert' : '', vorname: nm[0], nachname: nm[1], telefon: '0721 ' + (400000 + id), mobil: '0170 ' + (1000000 + id),
+                    strasse: 'Musterstraße ' + (k + 3), plz: o[0], ort: o[1], lead: 'L-' + id };
+          termine.push(e);
+          if (vorher && e.status !== 'abgesagt') fahrten.push({ schluessel: vorher.id + '-' + e.id, berater: be, datum: e.datum, von_zeit: vorher.zeit, bis_zeit: e.zeit,
+            von_ort: vorher.plz + ' ' + vorher.ort, bis_ort: e.plz + ' ' + e.ort, minuten: vorher.ort === e.ort ? 0 : 18 + ((t + bi + k) * 9) % 40 });
+          if (e.status !== 'abgesagt') vorher = e;
+        }
+      });
+      return { termine: termine, fahrten: fahrten };
     }
 
     function laden() {
@@ -785,9 +814,18 @@
         mussAdmin(); var k = laden().konten.filter(function (x) { return x.id === id; })[0];
         k.crm_name = crmName; sichern(); return [ohnePasswort(k)];
       },
-      crmAufrufen: async function (modus) {
+      terminStatus: async function () { mussAdmin(); return kopie(laden().terminStatus || []); },
+      terminStatusSetzen: async function (id, felder) {
+        mussAdmin(); var s = laden(); s.terminStatus = s.terminStatus || [];
+        var alt = s.terminStatus.filter(function (x) { return x.termin_id === id; })[0];
+        if (alt) Object.assign(alt, felder); else s.terminStatus.push(Object.assign({ termin_id: id, angerufen: false, uebertragen: false }, felder));
+        sichern(); return [kopie(alt || s.terminStatus[s.terminStatus.length - 1])];
+      },
+      terminFahrten: async function () { mussAdmin(); return kopie(demoTermine().fahrten); },
+      crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
         var s = laden();
+        if (modus === 'callcenter') return { ok: true, berater: ['Biagio Tarantini', 'Stefan Pezzarossa', 'Marvin Wichmann', 'Nico Sandhaas'], termine: demoTermine().termine };
         if (modus === 'pruefen') {
           return { ok: true, modus: 'pruefen', anzahl: 1402, datumErkannt: 1402,
             felder: ['agency_name', 'assigned_to_name', 'billed_at', 'call_status', 'erstellt', 'erstellt_von_name', 'id', 'lead_type', 'projekt', 'pv_status', 'status', 'wp_status'],
