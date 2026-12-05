@@ -204,6 +204,8 @@
     var z = zuletztGesehen();
     return S.beitraege.filter(function (b) { return b.veroeffentlicht && b.erstellt_am > z; }).length;
   }
+  /* Zusatzrechte einzelner Partner: 'team', 'routen' */
+  function darf(recht) { return istAdmin() || !!(S.profil && (S.profil.rechte || []).indexOf(recht) !== -1); }
   function ungeleseneMeldungen() { return S.meldungen.filter(function (m) { return !m.gelesen; }).length; }
 
   /* ---------- Daten laden ---------- */
@@ -215,6 +217,8 @@
     if (istAdmin()) {
       var a = await Promise.all([D.alleProfile(), D.meldungen()]);
       S.profile = a[0] || []; S.meldungen = a[1] || [];
+    } else if (darf('team') || darf('routen')) {
+      try { S.profile = await D.teamProfile() || []; } catch (e0) { S.profile = []; }
     }
     /* Dashboard und Mitteilungen: fehlen die Tabellen noch (Erweiterung nicht
        eingespielt), läuft der Rest der Akademie trotzdem weiter. */
@@ -294,7 +298,8 @@
     /* Reihenfolge: Admin nach Wunsch der Vertriebsleitung, Partner wie gehabt */
     var reihe = istAdmin()
       ? ['start', 'team', 'partner', 'routen', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
-      : ['start', 'dashboard', 'lektionen', 'abrechnungen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil'];
+      : ['start'].concat(darf('team') ? ['team'] : [], darf('routen') ? ['routen'] : [],
+          ['dashboard', 'lektionen', 'abrechnungen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil']);
     var punkte = reihe.map(function (k) { return P[k]; });
     nav.innerHTML = punkte.map(function (x) {
       return '<a href="#/' + x[0] + '" class="' + (x[3] ? 'is-active ' : '') + (x[4] || '') + '"' +
@@ -938,6 +943,9 @@
       '<div><h1 style="margin:0">' + esc(name(p)) + '</h1><p style="margin-top:2px">' + esc(g.aktuell === 'Abgeschlossen' ? 'Alle Stufen abgeschlossen' : 'Aktuelle Stufe: ' + g.aktuell) + ' · ' + g.prozent + ' % gesamt</p></div></div>' +
       '<div class="ak-knoepfe" style="margin:0">' +
       '<a class="btn btn-ghost btn-sm" href="#/admin/leistung/' + esc(p.id) + '">' + ico('tacho') + 'Leistung</a>' +
+      (p.rolle !== 'admin' ? '<span class="ak-rechte" title="Zusätzlich sichtbar für diesen Partner">Darf sehen:' + [['team', 'Team'], ['routen', 'Routen']].map(function (r) {
+        return '<label class="ak-schalter"><input type="checkbox" data-recht="' + r[0] + '" data-id="' + esc(p.id) + '"' + ((p.rechte || []).indexOf(r[0]) !== -1 ? ' checked' : '') + '> ' + r[1] + '</label>';
+      }).join('') + '</span>' : '') +
       (p.status !== 'aktiv' ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="status" data-id="' + esc(p.id) + '" data-wert="aktiv">Freischalten</button>' : '') +
       (p.status !== 'gesperrt' ? '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="status" data-id="' + esc(p.id) + '" data-wert="gesperrt">Sperren</button>' : '') +
       '</div></div>' +
@@ -1555,8 +1563,8 @@
     }[team.sort]);
     var t = summeCrm(zeitraum(S.crmZahlen.filter(function (b) { return partner.some(function (p) { return p.id === b.nutzer_id; }); }), team.zeit));
     var zeitName = { heute: 'heute', woche: 'diese Woche', monat: 'diesen Monat' }[team.zeit];
-    setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Team-Leistung</h1><p>Türen, Leads, Qualifizierung und Storno aller aktiven Partner – ' + zeitName + '.</p></div>' +
-      '<a class="btn btn-ghost btn-sm" href="#/admin/crm">' + ico('laden') + 'CRM-Abgleich</a></div>' +
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">' + (istAdmin() ? 'Admin' : 'Team') + '</span><h1>Team-Leistung</h1><p>Türen, Leads, Qualifizierung und Storno aller aktiven Partner – ' + zeitName + '.</p></div>' +
+      (istAdmin() ? '<a class="btn btn-ghost btn-sm" href="#/admin/crm">' + ico('laden') + 'CRM-Abgleich</a>' : '') + '</div>' +
       '<div class="ak-filter" role="group" aria-label="Zeitraum">' + [['heute', 'Heute'], ['woche', 'Diese Woche'], ['monat', 'Dieser Monat']].map(function (x) {
         return '<button type="button" data-aktion="team-zeit" data-wert="' + x[0] + '" aria-pressed="' + (team.zeit === x[0]) + '">' + x[1] + '</button>';
       }).join('') + '</div>' +
@@ -1571,7 +1579,7 @@
       }).join('') + '</select></div>' +
       (zeilen.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>#</th><th>Partner</th><th>Wert</th><th>Türen</th><th>Nicht angetr.</th><th>Leads</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th><th>Arbeitstage</th><th>Letzter Lead</th></tr></thead><tbody>' +
         zeilen.map(function (z, i) {
-          return '<tr class="klickbar" data-aktion="leistung" data-id="' + esc(z.p.id) + '" tabindex="0"><td class="zahlen">' + (i + 1) + '</td>' +
+          return (istAdmin() ? '<tr class="klickbar" data-aktion="leistung" data-id="' + esc(z.p.id) + '" tabindex="0">' : '<tr>') + '<td class="zahlen">' + (i + 1) + '</td>' +
             '<td class="name"><strong>' + esc(name(z.p)) + '</strong><small>' + esc(z.p.region || '') + '</small></td>' +
             '<td>' + (z.ovr ? '<span class="ak-ovr ' + (z.ovr >= 75 ? 'gold' : z.ovr >= 65 ? 'silber' : 'bronze') + '">' + z.ovr + '</span>' : '<span class="muted">–</span>') + '</td>' +
             '<td class="zahlen">' + (z.t.tueren ? fmt(z.t.tueren) : '–') + '</td><td class="zahlen">' + (z.t.tueren ? fmt(z.t.werte.niemand_erreicht || 0) : '–') + '</td><td class="zahlen"><b>' + fmt(z.c.leads) + '</b></td><td class="zahlen">' + fmt(z.c.quali) + '</td><td class="zahlen">' + fmt(z.c.offen) + '</td><td class="zahlen">' + fmt(z.c.nicht) + '</td>' +
@@ -2008,7 +2016,7 @@
   function vRouten() {
     if (!RT.tag) RT.tag = heuteIso();
     if (RT.punkte === null && !RT.laedt) { rtLaden(); }
-    var admin = istAdmin();
+    var admin = pfad()[0] === 'admin' && darf('routen');
     var alle = RT.punkte || [];
     var personen = {};
     alle.forEach(function (x) { var k = rtSchluessel(x); personen[k] = personen[k] || { name: rtName(x), anzahl: 0 }; personen[k].anzahl++; });
@@ -2020,7 +2028,7 @@
     var zaehl = {}; punkte.forEach(function (x) { zaehl[x.status] = (zaehl[x.status] || 0) + 1; });
     var tagName = new Date(RT.tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 
-    var html = '<div class="ak-kopf"><div><span class="eyebrow">' + (admin ? 'Admin' : 'Deine Route') + '</span><h1>' + (admin ? 'Routen' : 'Meine Route') + '</h1>' +
+    var html = '<div class="ak-kopf"><div><span class="eyebrow">' + (admin ? (istAdmin() ? 'Admin' : 'Team') : 'Deine Route') + '</span><h1>' + (admin ? 'Routen' : 'Meine Route') + '</h1>' +
       '<p>Jedes in der Gebietsplanung angeklickte Haus mit Uhrzeit, in der Reihenfolge der Klicks. Aktualisiert alle 10 Minuten. Gespeichert werden nur Koordinaten, Uhrzeit und Ergebnis, keine Adressen; nach 30 Tagen wird gelöscht.</p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-neu">' + ico('laden') + 'Aktualisieren</button></div>' +
       '<div class="ak-cc-tage"><button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-tag" data-wert="-1" aria-label="Vortag">' + ico('links') + '</button>' +
@@ -2103,7 +2111,7 @@
     if (OFFEN.indexOf(h) !== -1) { history.replaceState(null, '', '#/'); h = ''; p = []; navZeichnen(); }
     if (S.profil.status !== 'aktiv') { if (h === 'profil') vProfil(); else vZustand(); fokus(); return; }
 
-    if (h === 'admin' && !istAdmin()) { geheZu(''); return; }
+    if (h === 'admin' && !istAdmin() && !((p[1] === 'team' && darf('team')) || (p[1] === 'routen' && darf('routen')))) { geheZu(''); return; }
     switch (h) {
       case '': vUebersicht(); break;
       case 'lektionen': vLektionen(); break;
@@ -2520,6 +2528,15 @@
     if (e.target.id === 'video_datei') videoHochladen(e.target);
     if (e.target.hasAttribute('data-team-sort')) { team.sort = e.target.value; vTeam(); }
     if (e.target.hasAttribute('data-rt-person')) { RT.person = e.target.value; vRouten(); }
+    if (e.target.hasAttribute('data-recht')) {
+      var rp = S.profile.filter(function (x) { return x.id === e.target.getAttribute('data-id'); })[0];
+      if (rp) {
+        var rr = (rp.rechte || []).filter(function (x) { return x !== e.target.getAttribute('data-recht'); });
+        if (e.target.checked) rr.push(e.target.getAttribute('data-recht'));
+        D.rechteSpeichern(rp.id, rr).then(function () { rp.rechte = rr; toast('Gespeichert. Gilt beim nächsten Öffnen der Akademie.'); })
+          .catch(function (err) { e.target.checked = !e.target.checked; fehlerZeigen(err); });
+      }
+    }
     if (e.target.hasAttribute('data-abr-filter')) { ABR.filter = e.target.value; vAbrechnungenAdmin(); }
     if (e.target.hasAttribute('data-cc-feld')) {
       var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};

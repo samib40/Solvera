@@ -736,3 +736,5 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-abr-admin small { display: block; font-size: .8rem; color: var(--txt-3); margin-top: 2px; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .ak-zwei { grid-template-columns: 1fr; } }
 .ak-abr .ak-knoepfe, .ak-abr-admin .ak-knoepfe { margin-top: 0; }
+.ak-rechte { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .86rem; font-weight: 700; color: var(--txt-2); padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; }
+.ak-rechte .ak-schalter { font-weight: 600; }

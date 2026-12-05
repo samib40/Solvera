@@ -249,6 +249,8 @@
 
       /* ---- Admin ---- */
       alleProfile: function () { return db('profile?select=*&order=erstellt_am.desc'); },
+      teamProfile: function () { return db('rpc/team_profile', { methode: 'POST', daten: {} }); },
+      rechteSpeichern: function (id, rechte) { return db('profile?id=eq.' + id, { methode: 'PATCH', daten: { rechte: rechte }, kopf: hinterlegen() }); },
       meldungen: function () { return db('meldungen?select=*&order=erstellt_am.desc&limit=200'); },
       meldungenGelesen: function () {
         return db('meldungen?gelesen=eq.false', { methode: 'PATCH', daten: { gelesen: true } });
@@ -618,6 +620,7 @@
       return s.konten.filter(function (k) { return k.id === s.sitzung; })[0] || null;
     }
     function ohnePasswort(k) { if (!k) return null; var p = kopie(k); delete p.passwort; return p; }
+    function darf(k, recht) { return !!k && (k.rolle === 'admin' || (k.status === 'aktiv' && (k.rechte || []).indexOf(recht) !== -1)); }
     function mussAdmin() { var k = ich(); if (!k || k.rolle !== 'admin') throw Fehler('Keine Berechtigung.'); }
     function name(k) { return (k.vorname + ' ' + k.nachname).trim(); }
     function melden(art, nutzerId, inhaltId, text) {
@@ -729,6 +732,14 @@
         sichern();
       },
 
+      teamProfile: async function () {
+        var k = ich(); if (!darf(k, 'team') && !darf(k, 'routen')) return [];
+        return laden().konten.map(function (x) { return { id: x.id, vorname: x.vorname, nachname: x.nachname, region: x.region || '', rolle: x.rolle, status: x.status, crm_name: x.crm_name || '' }; });
+      },
+      rechteSpeichern: async function (id, rechte) {
+        mussAdmin(); var k = laden().konten.filter(function (x) { return x.id === id; })[0];
+        k.rechte = rechte; sichern(); return [ohnePasswort(k)];
+      },
       alleProfile: async function () {
         mussAdmin();
         return laden().konten.map(ohnePasswort)
@@ -845,12 +856,12 @@
       /* ---- CRM-Abgleich (Demo mit Beispielwerten) ---- */
       crmZahlen: async function () {
         var k = ich();
-        return kopie(laden().crmZahlen.filter(function (z) { return k.rolle === 'admin' || z.nutzer_id === k.id; }));
+        return kopie(laden().crmZahlen.filter(function (z) { return darf(k, 'team') || z.nutzer_id === k.id; }));
       },
       crmAbgleiche: async function () { mussAdmin(); return kopie(laden().crmAbgleiche); },
       tueren: async function () {
         var k = ich();
-        return kopie(laden().tueren.filter(function (z) { return k.rolle === 'admin' || z.nutzer_id === k.id; }));
+        return kopie(laden().tueren.filter(function (z) { return darf(k, 'team') || z.nutzer_id === k.id; }));
       },
       einstellung: async function (schluessel) { return kopie(laden().einstellungen[schluessel] || null); },
       einstellungSpeichern: async function (schluessel, wert) { mussAdmin(); laden().einstellungen[schluessel] = wert; sichern(); },
@@ -880,7 +891,7 @@
             punkte.push({ id: pi * 1000 + i, nutzer_id: p.id, crm_name: p.vorname + ' ' + p.nachname, zeit: new Date(t).toISOString(), lat: lat, lng: lng, status: st[(i * 3 + pi) % st.length] });
           }
         });
-        return punkte.filter(function (x) { return k.rolle === 'admin' || x.nutzer_id === k.id; });
+        return punkte.filter(function (x) { return darf(k, 'routen') || x.nutzer_id === k.id; });
       },
       crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });

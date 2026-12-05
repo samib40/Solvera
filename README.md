@@ -189,6 +189,15 @@ live aus dem CRM geladen (Edge Function, Modus `callcenter`, nur für Admins).
 
 Der **CRM-Abgleich läuft stündlich** (Minute 7, `supabase/crm-zeitplan.sql`).
 
+### Zusatzrechte für Partner (Team, Routen)
+
+`supabase/erweiterung-rechte.sql` einmal ausführen. Danach kann beim Partner (Admin → Partner →
+Name) „Darf sehen: Team / Routen“ angehakt werden. Der Partner bekommt die Menüpunkte Team
+und/oder Routen (alle Mitarbeiter), sonst nichts aus dem Admin-Bereich. Technisch: Spalte
+`profile.rechte`, Funktion `darf(recht)` in den Lese-Policies von `crm_zahlen`, `tueren`,
+`route_punkte`; Namen der Kollegen über `team_profile()` (ohne E-Mail/Telefon).
+Das Skript setzt die beiden Rechte gleich für Monis Manai.
+
 ### Provisionsabrechnungen
 
 Einmalig `supabase/erweiterung-abrechnungen.sql` im SQL Editor ausführen. Danach:
