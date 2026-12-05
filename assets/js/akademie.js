@@ -477,6 +477,81 @@
   /* =======================================================================
      ANSICHTEN – Partner
      ======================================================================= */
+  /* ---------- Neue Leads: Geld-Geräusch, Hinweis, Handy-Benachrichtigung ---------- */
+  var audio = null;
+  function audioBereit() {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) { audio = null; }
+    return audio;
+  }
+  /* iOS spielt Töne erst nach einer Berührung ab: beim ersten Tippen freischalten */
+  ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { if (istAdmin && S.profil && istAdmin()) audioBereit(); }, { once: true, passive: true }); });
+  function leadTonAn() { try { return localStorage.getItem('solvera-ak-lead-ton') !== 'aus'; } catch (e) { return true; } }
+  /* „Ka-ching“: Schublade (Rauschen) + zwei helle Glockentöne, selbst erzeugt */
+  function kaching() {
+    var a = audioBereit(); if (!a) return;
+    var t = a.currentTime + 0.02, aus = a.createGain(); aus.gain.value = 0.55; aus.connect(a.destination);
+    var n = a.createBuffer(1, a.sampleRate * 0.12, a.sampleRate), d = n.getChannelData(0);
+    for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    var r = a.createBufferSource(); r.buffer = n; var f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 0.8;
+    r.connect(f); f.connect(aus); r.start(t);
+    [[1568, 0.10], [2093, 0.10], [2637, 0.22], [3136, 0.22]].forEach(function (x, k) {
+      var o = a.createOscillator(), g = a.createGain(), s0 = t + 0.08 + (k > 1 ? 0.12 : 0);
+      o.type = 'sine'; o.frequency.value = x[0]; g.gain.setValueAtTime(0.0001, s0);
+      g.gain.exponentialRampToValueAtTime(x[1] * 2.2, s0 + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.9);
+      o.connect(g); g.connect(aus); o.start(s0); o.stop(s0 + 1);
+    });
+  }
+  var leadSeit = new Date().toISOString();
+  async function leadsAbfragen() {
+    if (!S.profil || !istAdmin()) return;
+    try {
+      var neu = await D.leadMeldungen(leadSeit) || [];
+      if (!neu.length) return;
+      leadSeit = neu[neu.length - 1].erstellt_am;
+      if (leadTonAn()) kaching();
+      leadHinweis(neu);
+    } catch (e) { /* still weiter */ }
+  }
+  function leadHinweis(neu) {
+    var el = document.getElementById('ak-lead-hinweis');
+    if (!el) { el = document.createElement('div'); el.id = 'ak-lead-hinweis'; el.className = 'ak-lead-hinweis'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.innerHTML = '<span class="muenze" aria-hidden="true">€</span><div><strong>' + (neu.length === 1 ? 'Neuer Lead!' : neu.length + ' neue Leads!') + '</strong>' +
+      neu.slice(-3).map(function (m) { return '<p>' + esc(m.text) + '</p>'; }).join('') + '</div>';
+    el.classList.remove('zeigen'); void el.offsetWidth; el.classList.add('zeigen');
+    clearTimeout(leadHinweis.t); leadHinweis.t = setTimeout(function () { el.classList.remove('zeigen'); }, 8000);
+  }
+
+  function pushMoeglich() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.pushSchluessel; }
+  function schluesselBytes(b64) {
+    var p = '='.repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
+    var u = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) u[i] = r.charCodeAt(i); return u;
+  }
+  async function pushAbo() {
+    if (!pushMoeglich()) return null;
+    var reg = await navigator.serviceWorker.getRegistration('./akademie'); if (!reg) return null;
+    return reg.pushManager.getSubscription();
+  }
+  var PUSH = { abo: null, geprueft: false };
+  function pushPruefen() { if (PUSH.geprueft) return; PUSH.geprueft = true; pushAbo().then(function (a) { PUSH.abo = a; if ((pfad()[0] || '') === 'profil' || (pfad()[0] || '') === '') zeigen(); }).catch(function () {}); }
+  function leadKarte() {
+    if (!istAdmin()) return '';
+    pushPruefen();
+    var push;
+    if (!pushMoeglich()) push = '<p class="small muted">Dieses Gerät/dieser Browser unterstützt keine Benachrichtigungen.</p>';
+    else if (istIos() && !alsAppGeoeffnet()) push = '<p class="small">Auf dem iPhone kommen Benachrichtigungen nur in der <b>installierten App</b>: erst „Zum Home-Bildschirm“ (siehe oben), dann in der App hier aktivieren.</p>';
+    else if (PUSH.abo) push = '<p class="small"><span class="ak-tag ok">aktiv auf diesem Gerät</span></p><div class="ak-knoepfe">' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="push-test">Test-Benachrichtigung</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="push-aus">Ausschalten</button></div>';
+    else if (window.Notification && Notification.permission === 'denied') push = '<p class="small">Benachrichtigungen sind für die Akademie blockiert. In den Einstellungen des Handys (Mitteilungen → Akademie) erlauben.</p>';
+    else push = '<div class="ak-knoepfe"><button class="btn btn-primary btn-sm" type="button" data-aktion="push-an">' + ico('glocke') + 'Benachrichtigungen aktivieren</button></div>';
+    return '<section class="ak-karte"><h2>Glückwunsch bei jedem Lead</h2><p class="small mt-8">Schreibt jemand einen Lead, kommt innerhalb einer Minute eine Nachricht mit Namen: „Glückwunsch! … hat noch einen Lead geschrieben“.</p>' +
+      '<h3 class="ak-klein-titel">In der Akademie</h3><label class="ak-schalter"><input type="checkbox" data-lead-ton' + (leadTonAn() ? ' checked' : '') + '> Geld-Geräusch abspielen</label>' +
+      '<div class="ak-knoepfe"><button class="btn btn-ghost btn-sm" type="button" data-aktion="ton-test">Ton testen</button>' +
+      (D.modus === 'demo' ? '<button class="btn btn-ghost btn-sm" type="button" data-aktion="demo-lead">Lead simulieren</button>' : '') + '</div>' +
+      '<h3 class="ak-klein-titel">Aufs Handy (auch wenn die App zu ist)</h3>' + push +
+      '<p class="tiny mt-8">Auf dem Sperrbildschirm erklingt der normale Mitteilungston des Handys – eigene Töne lassen Apple und Android dort nicht zu.</p></section>';
+  }
+
   /* ---------- Als App installieren ---------- */
   var installAufforderung = null;
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installAufforderung = e; });
@@ -630,7 +705,7 @@
         return '<li><div><strong>' + esc(t.name) + '</strong><small>' + fmt(t.anzahl) + ' Häuser · ' + rtUhr(t.erste) + '–' + rtUhr(t.letzte) + ' Uhr · ' + fmt(t.nicht) + ' nicht angetroffen</small></div>' +
           '<span class="ak-tag ' + z[0] + '">' + z[1] + '</span></li>';
       }).join('') + '</ul>' : '<p class="ak-leer">Heute hat noch niemand ein Haus in der Gebietsplanung angeklickt.</p>') +
-      '<div class="ak-knoepfe"><a class="btn btn-ghost btn-sm" href="#/admin/callcenter">' + ico('telefon') + 'Callcenter</a><a class="btn btn-ghost btn-sm" href="#/admin/team">' + ico('pokal') + 'Team-Leistung</a></div>' +
+      '<div class="ak-knoepfe"><a class="btn btn-ghost btn-sm" href="#/profil">' + ico('glocke') + 'Lead-Benachrichtigungen</a><a class="btn btn-ghost btn-sm" href="#/admin/callcenter">' + ico('telefon') + 'Callcenter</a><a class="btn btn-ghost btn-sm" href="#/admin/team">' + ico('pokal') + 'Team-Leistung</a></div>' +
       '</section></div>');
   }
   function rtUhr(iso) { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
@@ -845,7 +920,7 @@
       pwFeld('passwort', 'Neues Passwort', 'autocomplete="new-password" required') +
       pwFeld('passwort2', 'Wiederholen', 'autocomplete="new-password" required') +
       '</div><div class="form-msg err" role="alert"></div><div><button class="btn btn-ghost" type="submit">Passwort ändern</button></div></form></section>' +
-      '</div><div class="ak-spalte">' + appKarte('profil') + '<section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
+      '</div><div class="ak-spalte">' + appKarte('profil') + leadKarte() + '<section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
       '<div><dt>E-Mail</dt><dd>' + esc(p.email) + '</dd></div>' +
       '<div><dt>Rolle</dt><dd>' + (p.rolle === 'admin' ? 'Admin' : 'Vertriebspartner') + '</dd></div>' +
       '<div><dt>Dabei seit</dt><dd>' + datum(p.erstellt_am) + '</dd></div></dl>' +
@@ -2179,6 +2254,8 @@
     if (S.profil.status === 'aktiv') await ladeAlles();
     clearInterval(abfrage);
     abfrage = setInterval(function () { meldungenAbfragen(); mitteilungenAbfragen(); }, 60000);
+    clearInterval(anmeldungAbschliessen.lead);
+    if (istAdmin()) anmeldungAbschliessen.lead = setInterval(leadsAbfragen, 20000);
   }
 
   /* =======================================================================
@@ -2452,6 +2529,27 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'ton-test': function () { kaching(); },
+    'demo-lead': async function () { await D.demoLead(); leadsAbfragen(); },
+    'push-an': async function () {
+      var erlaubt = await Notification.requestPermission();
+      if (erlaubt !== 'granted') { toast('Benachrichtigungen wurden nicht erlaubt.', true); zeigen(); return; }
+      var reg = await navigator.serviceWorker.register('akademie-sw.js', { scope: './akademie' });
+      await navigator.serviceWorker.ready;
+      var abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: schluesselBytes(CFG.pushSchluessel) });
+      await D.pushAboSpeichern(S.profil.id, abo, (istIos() ? 'iPhone/iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'));
+      PUSH.abo = abo; toast('Aktiviert. Ab jetzt kommt bei jedem Lead eine Nachricht.'); zeigen();
+    },
+    'push-aus': async function () {
+      var abo = PUSH.abo || await pushAbo();
+      if (abo) { await D.pushAboLoeschen(abo.endpoint).catch(function () {}); await abo.unsubscribe().catch(function () {}); }
+      PUSH.abo = null; toast('Benachrichtigungen auf diesem Gerät ausgeschaltet.'); zeigen();
+    },
+    'push-test': async function () {
+      if (D.modus === 'demo') { toast('Im Demo-Modus werden keine Benachrichtigungen verschickt.'); return; }
+      var r = await D.crmAufrufen('push_test');
+      toast(r && r.push ? 'Test an ' + r.push + ' Gerät' + (r.push === 1 ? '' : 'e') + ' geschickt.' : 'Keine Nachricht verschickt – ist die Einrichtung in Supabase abgeschlossen?', !(r && r.push));
+    },
     'app-installieren': async function () {
       if (!installAufforderung) return;
       installAufforderung.prompt();
@@ -2559,6 +2657,10 @@
     if (e.target.id === 'video_datei') videoHochladen(e.target);
     if (e.target.hasAttribute('data-team-sort')) { team.sort = e.target.value; vTeam(); }
     if (e.target.hasAttribute('data-rt-person')) { RT.person = e.target.value; vRouten(); }
+    if (e.target.hasAttribute('data-lead-ton')) {
+      try { localStorage.setItem('solvera-ak-lead-ton', e.target.checked ? 'an' : 'aus'); } catch (e2) { /* egal */ }
+      if (e.target.checked) kaching();
+    }
     if (e.target.hasAttribute('data-recht')) {
       var rp = S.profile.filter(function (x) { return x.id === e.target.getAttribute('data-id'); })[0];
       if (rp) {

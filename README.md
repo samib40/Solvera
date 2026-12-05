@@ -189,6 +189,17 @@ live aus dem CRM geladen (Edge Function, Modus `callcenter`, nur für Admins).
 
 Der **CRM-Abgleich läuft stündlich** (Minute 7, `supabase/crm-zeitplan.sql`).
 
+### Glückwunsch bei jedem Lead (Geld-Geräusch + Handy-Benachrichtigung)
+
+`supabase/erweiterung-leads.sql` ausführen (Tabelle `push_abos`, Zeitplan `crm-leads` jede Minute).
+Supabase-Secrets `VAPID_OEFFENTLICH` (= `pushSchluessel` in config.js) und `VAPID_PRIVAT`.
+Die Funktion (Modus `leads`) vergleicht die heutigen Leads mit dem letzten Stand
+(`einstellungen.lead_stand`), schreibt je neuem Lead eine Meldung (Art `lead`, nicht im
+Meldungs-Zähler) und schickt Web-Push an Geräte von Admins. In der offenen Akademie
+(Admin) wird alle 20 s geprüft: Geld-Geräusch (Web Audio, selbst erzeugt) + Hinweis.
+Einschalten unter Profil → „Glückwunsch bei jedem Lead“; auf dem iPhone nur in der
+installierten App (iOS 16.4+). Test: Modus `push_test`.
+
 ### Zusatzrechte für Partner (Team, Routen)
 
 `supabase/erweiterung-rechte.sql` einmal ausführen. Danach kann beim Partner (Admin → Partner →

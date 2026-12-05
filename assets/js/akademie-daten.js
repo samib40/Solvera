@@ -251,7 +251,16 @@
       alleProfile: function () { return db('profile?select=*&order=erstellt_am.desc'); },
       teamProfile: function () { return db('rpc/team_profile', { methode: 'POST', daten: {} }); },
       rechteSpeichern: function (id, rechte) { return db('profile?id=eq.' + id, { methode: 'PATCH', daten: { rechte: rechte }, kopf: hinterlegen() }); },
-      meldungen: function () { return db('meldungen?select=*&order=erstellt_am.desc&limit=200'); },
+      meldungen: function () { return db('meldungen?select=*&art=neq.lead&order=erstellt_am.desc&limit=200'); },
+      leadMeldungen: function (seit) {
+        return db('meldungen?select=id,text,erstellt_am,nutzer_id&art=eq.lead&erstellt_am=gt.' + encodeURIComponent(seit) + '&order=erstellt_am.asc&limit=50');
+      },
+      pushAboSpeichern: function (nutzerId, abo, geraet) {
+        var j = abo.toJSON();
+        return db('push_abos?on_conflict=endpoint', { methode: 'POST', kopf: { Prefer: 'resolution=merge-duplicates' },
+          daten: { nutzer_id: nutzerId, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, geraet: geraet || '' } });
+      },
+      pushAboLoeschen: function (endpoint) { return db('push_abos?endpoint=eq.' + encodeURIComponent(endpoint), { methode: 'DELETE' }); },
       meldungenGelesen: function () {
         return db('meldungen?gelesen=eq.false', { methode: 'PATCH', daten: { gelesen: true } });
       },
@@ -745,7 +754,20 @@
         return laden().konten.map(ohnePasswort)
           .sort(function (a, b) { return b.erstellt_am.localeCompare(a.erstellt_am); });
       },
-      meldungen: async function () { mussAdmin(); return kopie(laden().meldungen); },
+      meldungen: async function () { mussAdmin(); return kopie(laden().meldungen.filter(function (m) { return m.art !== 'lead'; })); },
+      leadMeldungen: async function (seit) {
+        mussAdmin(); return kopie(laden().meldungen.filter(function (m) { return m.art === 'lead' && m.erstellt_am > seit; }).reverse());
+      },
+      pushAboSpeichern: async function () { return null; },
+      pushAboLoeschen: async function () { return null; },
+      /* Nur Demo: einen Lead simulieren */
+      demoLead: async function () {
+        var s = laden(), p = s.konten.filter(function (k) { return k.rolle === 'partner' && k.status === 'aktiv'; });
+        var k = p[Math.floor(Math.random() * p.length)] || { vorname: 'Tom', nachname: 'Probe' };
+        s.meldungen.unshift({ id: Date.now(), art: 'lead', nutzer_id: k.id || null, inhalt_id: null, gelesen: true, erstellt_am: jetzt(),
+          text: 'Glückwunsch! ' + name(k) + ' hat noch einen Lead geschrieben – heute schon ' + (2 + Math.floor(Math.random() * 7)) + '.' });
+        sichern();
+      },
       meldungenGelesen: async function () {
         mussAdmin(); laden().meldungen.forEach(function (m) { m.gelesen = true; }); sichern();
       },

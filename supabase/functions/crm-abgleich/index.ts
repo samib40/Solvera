@@ -18,6 +18,8 @@
 //                             Gebietsplanung als Routenpunkte (Zeit, Koordinaten,
 //                             Status, wer) – ohne Adresse, Löschung nach 30 Tagen
 //    { "modus": "callcenter", "von": "JJJJ-MM-TT", "bis": "…" }
+//    { "modus": "leads" }        neue Leads seit dem letzten Lauf → Meldung + Push (jede Minute)
+//    { "modus": "push_test" }    Test-Benachrichtigung an alle Geräte
 //    { "modus": "uebertragen", "tag": "JJJJ-MM-TT" }   an Verkauf übertragen? (Standard: morgen)
 //                             Termine der Berater mit Kundendaten (nur Admin,
 //                             live aus dem CRM, wird nicht gespeichert)
@@ -459,6 +461,62 @@ async function callcenterDaten(token: string, von: string, bis: string) {
   };
 }
 
+// ---------- Neue Leads (jede Minute): Glückwunsch-Meldung + Push ----------
+async function pushen(titel: string, text: string, nur: (abo: any) => boolean = () => true): Promise<number> {
+  const pub = Deno.env.get('VAPID_OEFFENTLICH'), priv = Deno.env.get('VAPID_PRIVAT');
+  if (!pub || !priv) return 0;
+  let webpush: any;
+  try { webpush = (await import('npm:web-push@3.6.7')).default; } catch (e) { console.error('web-push nicht ladbar', e); return 0; }
+  webpush.setVapidDetails('https://solvera-sales.com', pub, priv);
+  const abos = (await db('push_abos?select=id,nutzer_id,endpoint,p256dh,auth')).filter(nur);
+  let ok = 0;
+  await Promise.all(abos.map(async (a: any) => {
+    try {
+      await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } },
+        JSON.stringify({ titel, text, url: 'akademie.html#/', tag: 'lead-' + Date.now() }), { TTL: 3600, urgency: 'high' });
+      ok++;
+    } catch (e: any) {
+      if (e?.statusCode === 404 || e?.statusCode === 410) await db(`push_abos?id=eq.${a.id}`, { methode: 'DELETE' }).catch(() => {});
+      else console.error('Push fehlgeschlagen', e?.statusCode, e?.body);
+    }
+  }));
+  return ok;
+}
+
+async function neueLeadsPruefen(token: string) {
+  const heute = berlinHeute().datum;
+  const leads = (await alleLeads(token, heute))
+    .filter((l) => l?.id != null && berlinDatum(new Date(l.erstellt || l.created_at).getTime()) === heute)
+    .sort((a, b) => String(a.erstellt).localeCompare(String(b.erstellt)));
+  const st = (await db('einstellungen?select=wert&schluessel=eq.lead_stand'))?.[0]?.wert || {};
+  const ersterLauf = !st.datum;
+  const bekannt = new Set<string>(st.datum === heute ? (st.ids || []).map(String) : []);
+  const neu = leads.filter((l) => !bekannt.has(String(l.id)));
+  const ids = [...new Set([...(st.datum === heute ? st.ids || [] : []), ...leads.map((l) => l.id)].map(String))];
+  await db('einstellungen?on_conflict=schluessel', { methode: 'POST', prefer: 'resolution=merge-duplicates',
+    daten: { schluessel: 'lead_stand', wert: { datum: heute, ids } } });
+  if (ersterLauf || !neu.length) return { heute: leads.length, neu: 0, push: 0 };
+
+  const profile = await db('profile?select=id,vorname,nachname,crm_name,rolle');
+  const person = (crm: string) => profile.find((p: any) => klein(p.crm_name || '') === klein(crm) || klein(`${p.vorname} ${p.nachname}`) === klein(crm));
+  const admins = new Set(profile.filter((p: any) => p.rolle === 'admin').map((p: any) => p.id));
+  const texte: string[] = [];
+  for (const l of neu) {
+    const crm = erstellerVon(l) || 'Jemand';
+    const p = person(crm);
+    const anzeige = p ? `${p.vorname} ${p.nachname}`.trim() : crm;
+    const nr = leads.filter((x) => klein(erstellerVon(x)) === klein(crm) && String(x.erstellt) <= String(l.erstellt)).length;
+    const text = nr <= 1 ? `Glückwunsch! ${anzeige} hat den ersten Lead heute geschrieben.`
+      : `Glückwunsch! ${anzeige} hat noch einen Lead geschrieben – heute schon ${nr}.`;
+    texte.push(text);
+    await db('meldungen', { methode: 'POST', daten: { art: 'lead', nutzer_id: p?.id ?? null, text, gelesen: true } });
+  }
+  const titel = neu.length === 1 ? 'Neuer Lead 💰' : `${neu.length} neue Leads 💰`;
+  const push = await pushen(titel, neu.length <= 3 ? texte.join('\n') : `${texte.slice(-3).join('\n')}\n… und ${neu.length - 3} weitere. Heute insgesamt ${leads.length}.`,
+    (a) => admins.has(a.nutzer_id));
+  return { heute: leads.length, neu: neu.length, push };
+}
+
 // ---------- Routen (alle 10 Minuten) ----------
 /* Erkennt neu angeklickte Häuser: Gebiete mit geändertem Stand → Häuserliste
    vergleichen → für jedes geänderte Haus die Details (exakte Uhrzeit, wer)
@@ -563,6 +621,14 @@ Deno.serve(async (req) => {
     const ab = new Date(Date.now() - (tage - 1) * 86400000).toISOString().slice(0, 10);
 
     const token = await crmAnmelden();
+
+    if (body.modus === 'leads') {
+      return antwort({ ok: true, modus: 'leads', ...(await neueLeadsPruefen(token)) });
+    }
+
+    if (body.modus === 'push_test') {
+      return antwort({ ok: true, modus: 'push_test', push: await pushen('Neuer Lead 💰', 'Glückwunsch! So sieht die Benachrichtigung aus, wenn jemand einen Lead schreibt.') });
+    }
 
     if (body.modus === 'routen') {
       return antwort({ ok: true, modus: 'routen', ...(await routenAbgleichen(token)) });
