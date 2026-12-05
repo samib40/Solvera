@@ -261,6 +261,8 @@
           daten: { nutzer_id: nutzerId, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, geraet: geraet || '' } });
       },
       pushAboLoeschen: function (endpoint) { return db('push_abos?endpoint=eq.' + encodeURIComponent(endpoint), { methode: 'DELETE' }); },
+      erfolge: function () { return db('erfolge?select=*&order=erstellt_am.desc&limit=30'); },
+      erfolgGesehen: function (id) { return db('rpc/erfolg_gesehen', { methode: 'POST', daten: { erfolg: id } }); },
       meldungenGelesen: function () {
         return db('meldungen?gelesen=eq.false', { methode: 'PATCH', daten: { gelesen: true } });
       },
@@ -759,6 +761,19 @@
         mussAdmin(); return kopie(laden().meldungen.filter(function (m) { return m.art === 'lead' && m.erstellt_am > seit; }).reverse());
       },
       pushAboSpeichern: async function () { return null; },
+      erfolge: async function () {
+        var k = ich(), s = laden(); s.erfolge = s.erfolge || [];
+        return kopie(s.erfolge.filter(function (e) { return k.rolle === 'admin' || e.nutzer_id === k.id; }).reverse());
+      },
+      erfolgGesehen: async function (id) {
+        var k = ich(); (laden().erfolge || []).forEach(function (e) { if (e.id === id && e.nutzer_id === k.id && !e.gesehen_am) e.gesehen_am = jetzt(); }); sichern();
+      },
+      /* Nur Demo: Erfolg für den angemeldeten Partner simulieren */
+      demoErfolg: async function () {
+        var k = ich(), s = laden(); s.erfolge = s.erfolge || [];
+        var n = 25 + Math.floor(Math.random() * 12), b = Math.round(n * 70 * 1.19 * 100) / 100;
+        s.erfolge.push({ id: Date.now(), nutzer_id: k.id, woche: '', stufe: b >= 2500 ? 2500 : 2000, betrag: b, leads: n, erstellt_am: jetzt(), gesehen_am: null }); sichern();
+      },
       pushAboLoeschen: async function () { return null; },
       /* Nur Demo: einen Lead simulieren */
       demoLead: async function () {
