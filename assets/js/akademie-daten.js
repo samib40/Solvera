@@ -48,6 +48,11 @@
   }
 
   /* Ablageort eines hochgeladenen Videos: Monat/Zufall-dateiname.mp4 */
+  function dateiName(datei) {
+    var teile = String(datei.name || 'abrechnung.pdf').toLowerCase().split('.');
+    var endung = teile.length > 1 ? teile.pop().replace(/[^a-z0-9]/g, '') : 'pdf';
+    return (teile.join('-').normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'abrechnung') + '.' + (endung || 'pdf');
+  }
   function videoPfad(datei) {
     var teile = String(datei.name || 'video.mp4').toLowerCase().split('.');
     var endung = teile.length > 1 ? teile.pop().replace(/[^a-z0-9]/g, '') : 'mp4';
@@ -244,7 +249,18 @@
 
       /* ---- Admin ---- */
       alleProfile: function () { return db('profile?select=*&order=erstellt_am.desc'); },
-      meldungen: function () { return db('meldungen?select=*&order=erstellt_am.desc&limit=200'); },
+      teamProfile: function () { return db('rpc/team_profile', { methode: 'POST', daten: {} }); },
+      rechteSpeichern: function (id, rechte) { return db('profile?id=eq.' + id, { methode: 'PATCH', daten: { rechte: rechte }, kopf: hinterlegen() }); },
+      meldungen: function () { return db('meldungen?select=*&art=neq.lead&order=erstellt_am.desc&limit=200'); },
+      leadMeldungen: function (seit) {
+        return db('meldungen?select=id,text,erstellt_am,nutzer_id&art=eq.lead&erstellt_am=gt.' + encodeURIComponent(seit) + '&order=erstellt_am.asc&limit=50');
+      },
+      pushAboSpeichern: function (nutzerId, abo, geraet) {
+        var j = abo.toJSON();
+        return db('push_abos?on_conflict=endpoint', { methode: 'POST', kopf: { Prefer: 'resolution=merge-duplicates' },
+          daten: { nutzer_id: nutzerId, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, geraet: geraet || '' } });
+      },
+      pushAboLoeschen: function (endpoint) { return db('push_abos?endpoint=eq.' + encodeURIComponent(endpoint), { methode: 'DELETE' }); },
       meldungenGelesen: function () {
         return db('meldungen?gelesen=eq.false', { methode: 'PATCH', daten: { gelesen: true } });
       },
@@ -298,6 +314,31 @@
       },
       videoLoeschen: function (pfad) {
         return angemeldet('/storage/v1/object/videos/' + pfad, { methode: 'DELETE' });
+      },
+
+      /* ---- Provisionsabrechnungen (privater Bucket "abrechnungen", Ordner je Partner) ---- */
+      abrechnungen: function () { return db('abrechnungen?select=*&order=erstellt_am.desc'); },
+      abrechnungHochladen: async function (nutzerId, datei, felder) {
+        await frisch();
+        var pfad = nutzerId + '/' + new Date().toISOString().slice(0, 10) + '-' + uuid().slice(0, 6) + '-' + dateiName(datei);
+        var r = await fetch(BASIS + '/storage/v1/object/abrechnungen/' + pfad, { method: 'POST',
+          headers: { apikey: KEY, Authorization: 'Bearer ' + (sitzung && sitzung.access_token), 'Content-Type': datei.type || 'application/pdf', 'x-upsert': 'false' }, body: datei });
+        if (!r.ok) { var t = {}; try { t = await r.json(); } catch (e) { /* egal */ } throw Fehler(uebersetzen(t.message || t.error || ('Hochladen fehlgeschlagen (' + r.status + ')'))); }
+        try {
+          return await db('abrechnungen', { methode: 'POST', kopf: hinterlegen(), daten: Object.assign({ nutzer_id: nutzerId, datei_pfad: pfad, datei_name: datei.name || dateiName(datei), groesse: datei.size || null }, felder) });
+        } catch (e) { angemeldet('/storage/v1/object/abrechnungen/' + pfad, { methode: 'DELETE' }).catch(function () {}); throw e; }
+      },
+      /* Link gilt 5 Minuten */
+      abrechnungAdresse: async function (a, herunterladen) {
+        var d = await angemeldet('/storage/v1/object/sign/abrechnungen/' + a.datei_pfad, { methode: 'POST', daten: { expiresIn: 300 } });
+        var u = d.signedURL || d.signedUrl;
+        u = /^https?:/.test(u) ? u : BASIS + '/storage/v1' + u;
+        return herunterladen ? u + (u.indexOf('?') === -1 ? '?' : '&') + 'download=' + encodeURIComponent(a.datei_name || 'Abrechnung.pdf') : u;
+      },
+      abrechnungGesehen: function (id) { return db('rpc/abrechnung_gesehen', { methode: 'POST', daten: { abrechnung: id } }); },
+      abrechnungLoeschen: async function (a) {
+        await db('abrechnungen?id=eq.' + a.id, { methode: 'DELETE' });
+        await angemeldet('/storage/v1/object/abrechnungen/' + a.datei_pfad, { methode: 'DELETE' }).catch(function () {});
       },
 
       /* ---- Leistung: Tagesberichte und Bewertungen ---- */
@@ -588,6 +629,7 @@
       return s.konten.filter(function (k) { return k.id === s.sitzung; })[0] || null;
     }
     function ohnePasswort(k) { if (!k) return null; var p = kopie(k); delete p.passwort; return p; }
+    function darf(k, recht) { return !!k && (k.rolle === 'admin' || (k.status === 'aktiv' && (k.rechte || []).indexOf(recht) !== -1)); }
     function mussAdmin() { var k = ich(); if (!k || k.rolle !== 'admin') throw Fehler('Keine Berechtigung.'); }
     function name(k) { return (k.vorname + ' ' + k.nachname).trim(); }
     function melden(art, nutzerId, inhaltId, text) {
@@ -699,12 +741,33 @@
         sichern();
       },
 
+      teamProfile: async function () {
+        var k = ich(); if (!darf(k, 'team') && !darf(k, 'routen')) return [];
+        return laden().konten.map(function (x) { return { id: x.id, vorname: x.vorname, nachname: x.nachname, region: x.region || '', rolle: x.rolle, status: x.status, crm_name: x.crm_name || '' }; });
+      },
+      rechteSpeichern: async function (id, rechte) {
+        mussAdmin(); var k = laden().konten.filter(function (x) { return x.id === id; })[0];
+        k.rechte = rechte; sichern(); return [ohnePasswort(k)];
+      },
       alleProfile: async function () {
         mussAdmin();
         return laden().konten.map(ohnePasswort)
           .sort(function (a, b) { return b.erstellt_am.localeCompare(a.erstellt_am); });
       },
-      meldungen: async function () { mussAdmin(); return kopie(laden().meldungen); },
+      meldungen: async function () { mussAdmin(); return kopie(laden().meldungen.filter(function (m) { return m.art !== 'lead'; })); },
+      leadMeldungen: async function (seit) {
+        mussAdmin(); return kopie(laden().meldungen.filter(function (m) { return m.art === 'lead' && m.erstellt_am > seit; }).reverse());
+      },
+      pushAboSpeichern: async function () { return null; },
+      pushAboLoeschen: async function () { return null; },
+      /* Nur Demo: einen Lead simulieren */
+      demoLead: async function () {
+        var s = laden(), p = s.konten.filter(function (k) { return k.rolle === 'partner' && k.status === 'aktiv'; });
+        var k = p[Math.floor(Math.random() * p.length)] || { vorname: 'Tom', nachname: 'Probe' };
+        s.meldungen.unshift({ id: Date.now(), art: 'lead', nutzer_id: k.id || null, inhalt_id: null, gelesen: true, erstellt_am: jetzt(),
+          text: 'Glückwunsch! ' + name(k) + ' hat noch einen Lead geschrieben – heute schon ' + (2 + Math.floor(Math.random() * 7)) + '.' });
+        sichern();
+      },
       meldungenGelesen: async function () {
         mussAdmin(); laden().meldungen.forEach(function (m) { m.gelesen = true; }); sichern();
       },
@@ -815,12 +878,12 @@
       /* ---- CRM-Abgleich (Demo mit Beispielwerten) ---- */
       crmZahlen: async function () {
         var k = ich();
-        return kopie(laden().crmZahlen.filter(function (z) { return k.rolle === 'admin' || z.nutzer_id === k.id; }));
+        return kopie(laden().crmZahlen.filter(function (z) { return darf(k, 'team') || z.nutzer_id === k.id; }));
       },
       crmAbgleiche: async function () { mussAdmin(); return kopie(laden().crmAbgleiche); },
       tueren: async function () {
         var k = ich();
-        return kopie(laden().tueren.filter(function (z) { return k.rolle === 'admin' || z.nutzer_id === k.id; }));
+        return kopie(laden().tueren.filter(function (z) { return darf(k, 'team') || z.nutzer_id === k.id; }));
       },
       einstellung: async function (schluessel) { return kopie(laden().einstellungen[schluessel] || null); },
       einstellungSpeichern: async function (schluessel, wert) { mussAdmin(); laden().einstellungen[schluessel] = wert; sichern(); },
@@ -850,7 +913,7 @@
             punkte.push({ id: pi * 1000 + i, nutzer_id: p.id, crm_name: p.vorname + ' ' + p.nachname, zeit: new Date(t).toISOString(), lat: lat, lng: lng, status: st[(i * 3 + pi) % st.length] });
           }
         });
-        return punkte.filter(function (x) { return k.rolle === 'admin' || x.nutzer_id === k.id; });
+        return punkte.filter(function (x) { return darf(k, 'routen') || x.nutzer_id === k.id; });
       },
       crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
@@ -883,6 +946,38 @@
       },
       videoLoeschen: function (pfad) {
         return videoDb('readwrite', function (st) { st.delete(pfad); }).catch(function () {});
+      },
+
+      /* Abrechnungen im Demo-Modus: Dateien im IndexedDB-Speicher dieses Browsers */
+      abrechnungen: async function () {
+        var k = ich(), s = laden(); s.abrechnungen = s.abrechnungen || [];
+        return kopie(s.abrechnungen.filter(function (a) { return k.rolle === 'admin' || (k.status === 'aktiv' && a.nutzer_id === k.id); }))
+          .sort(function (a, b) { return b.erstellt_am.localeCompare(a.erstellt_am); });
+      },
+      abrechnungHochladen: async function (nutzerId, datei, felder) {
+        mussAdmin(); var s = laden(); s.abrechnungen = s.abrechnungen || [];
+        var pfad = 'abrechnung/' + nutzerId + '/' + uuid().slice(0, 6) + '-' + dateiName(datei);
+        await videoDb('readwrite', function (st) { st.put(datei, pfad); });
+        var neu = Object.assign({ id: uuid(), nutzer_id: nutzerId, zeitraum: '', titel: '', betrag: null, notiz: '', datei_pfad: pfad,
+          datei_name: datei.name || dateiName(datei), groesse: datei.size || null, erstellt_am: jetzt(), gesehen_am: null }, felder);
+        s.abrechnungen.push(neu); sichern(); return [kopie(neu)];
+      },
+      abrechnungAdresse: async function (a) {
+        var blob = await videoDb('readonly', function (st) { return st.get(a.datei_pfad); });
+        if (!blob) throw Fehler('Die Datei ist in diesem Browser nicht mehr vorhanden (Demo).');
+        return URL.createObjectURL(blob);
+      },
+      abrechnungGesehen: async function (id) {
+        var k = ich(), s = laden();
+        (s.abrechnungen || []).forEach(function (a) {
+          if (a.id === id && a.nutzer_id === k.id && !a.gesehen_am) { a.gesehen_am = jetzt(); melden('abrechnung', k.id, null, name(k) + ' hat die Provisionsabrechnung ' + (a.titel || a.zeitraum || a.datei_name) + ' geöffnet.'); }
+        });
+        sichern();
+      },
+      abrechnungLoeschen: async function (a) {
+        mussAdmin(); var s = laden();
+        s.abrechnungen = (s.abrechnungen || []).filter(function (x) { return x.id !== a.id; }); sichern();
+        videoDb('readwrite', function (st) { st.delete(a.datei_pfad); }).catch(function () {});
       },
 
       /* Nur im Demo-Modus: alles auf die Beispieldaten zuruecksetzen */

@@ -204,6 +204,8 @@
     var z = zuletztGesehen();
     return S.beitraege.filter(function (b) { return b.veroeffentlicht && b.erstellt_am > z; }).length;
   }
+  /* Zusatzrechte einzelner Partner: 'team', 'routen' */
+  function darf(recht) { return istAdmin() || !!(S.profil && (S.profil.rechte || []).indexOf(recht) !== -1); }
   function ungeleseneMeldungen() { return S.meldungen.filter(function (m) { return !m.gelesen; }).length; }
 
   /* ---------- Daten laden ---------- */
@@ -215,6 +217,8 @@
     if (istAdmin()) {
       var a = await Promise.all([D.alleProfile(), D.meldungen()]);
       S.profile = a[0] || []; S.meldungen = a[1] || [];
+    } else if (darf('team') || darf('routen')) {
+      try { S.profile = await D.teamProfile() || []; } catch (e0) { S.profile = []; }
     }
     /* Dashboard und Mitteilungen: fehlen die Tabellen noch (Erweiterung nicht
        eingespielt), läuft der Rest der Akademie trotzdem weiter. */
@@ -235,6 +239,8 @@
       }
       S.crmFehlt = false;
     } catch (err) { S.crmZahlen = []; S.crmFehlt = true; }
+    try { S.abrechnungen = await D.abrechnungen() || []; S.abrFehlt = false; }
+    catch (err) { S.abrechnungen = []; S.abrFehlt = true; }
     S.geladen = true;
   }
 
@@ -268,6 +274,7 @@
     if (!S.profil || S.profil.status !== 'aktiv') { nav.hidden = true; nav.innerHTML = ''; return; }
     var p = pfad(); var h = p[0] || '';
     var neu = anzahlNeu(), meld = ungeleseneMeldungen();
+    var abrNeu = !istAdmin() && S.abrechnungen ? S.abrechnungen.filter(function (a) { return !a.gesehen_am; }).length : 0;
     var mOffen = S.mitteilungen && !istAdmin() ? S.mitteilungen.filter(function (m) { return fuerMich(m) && !meineGelesen(m.id); }).length : 0;
     var P = {
       start: ['', 'home', 'Übersicht', h === ''],
@@ -277,6 +284,8 @@
       route: ['route', 'karte', 'Meine Route', h === 'route'],
       mitteilungenPartner: ['mitteilungen', 'brief', 'Mitteilungen' + (mOffen ? ' <span class="ak-zahl">' + mOffen + '</span>' : ''), h === 'mitteilungen'],
       profil: ['profil', 'nutzer', 'Profil', h === 'profil'],
+      abrechnungen: ['abrechnungen', 'text', 'Abrechnungen' + (abrNeu ? ' <span class="ak-zahl">' + abrNeu + '</span>' : ''), h === 'abrechnungen'],
+      abrechnungenAdmin: ['admin/abrechnungen', 'text', 'Abrechnungen', h === 'admin' && p[1] === 'abrechnungen'],
       partner: ['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner')],
       team: ['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')],
       callcenter: ['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter'],
@@ -288,8 +297,9 @@
     };
     /* Reihenfolge: Admin nach Wunsch der Vertriebsleitung, Partner wie gehabt */
     var reihe = istAdmin()
-      ? ['start', 'team', 'partner', 'routen', 'callcenter', 'lektionen', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
-      : ['start', 'dashboard', 'lektionen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil'];
+      ? ['start', 'team', 'partner', 'routen', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
+      : ['start'].concat(darf('team') ? ['team'] : [], darf('routen') ? ['routen'] : [],
+          ['dashboard', 'lektionen', 'abrechnungen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil']);
     var punkte = reihe.map(function (k) { return P[k]; });
     nav.innerHTML = punkte.map(function (x) {
       return '<a href="#/' + x[0] + '" class="' + (x[3] ? 'is-active ' : '') + (x[4] || '') + '"' +
@@ -467,6 +477,183 @@
   /* =======================================================================
      ANSICHTEN – Partner
      ======================================================================= */
+  /* ---------- Neue Leads: Geld-Geräusch, Hinweis, Handy-Benachrichtigung ---------- */
+  var audio = null;
+  function audioBereit() {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) { audio = null; }
+    return audio;
+  }
+  /* iOS spielt Töne erst nach einer Berührung ab: beim ersten Tippen freischalten */
+  ['pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { if (istAdmin && S.profil && istAdmin()) audioBereit(); }, { once: true, passive: true }); });
+  function leadTonAn() { try { return localStorage.getItem('solvera-ak-lead-ton') !== 'aus'; } catch (e) { return true; } }
+  /* „Ka-ching“: Schublade (Rauschen) + zwei helle Glockentöne, selbst erzeugt */
+  function kaching() {
+    var a = audioBereit(); if (!a) return;
+    var t = a.currentTime + 0.02, aus = a.createGain(); aus.gain.value = 0.55; aus.connect(a.destination);
+    var n = a.createBuffer(1, a.sampleRate * 0.12, a.sampleRate), d = n.getChannelData(0);
+    for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+    var r = a.createBufferSource(); r.buffer = n; var f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 0.8;
+    r.connect(f); f.connect(aus); r.start(t);
+    [[1568, 0.10], [2093, 0.10], [2637, 0.22], [3136, 0.22]].forEach(function (x, k) {
+      var o = a.createOscillator(), g = a.createGain(), s0 = t + 0.08 + (k > 1 ? 0.12 : 0);
+      o.type = 'sine'; o.frequency.value = x[0]; g.gain.setValueAtTime(0.0001, s0);
+      g.gain.exponentialRampToValueAtTime(x[1] * 2.2, s0 + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, s0 + 0.9);
+      o.connect(g); g.connect(aus); o.start(s0); o.stop(s0 + 1);
+    });
+  }
+  var leadSeit = new Date().toISOString();
+  async function leadsAbfragen() {
+    if (!S.profil || !istAdmin()) return;
+    try {
+      var neu = await D.leadMeldungen(leadSeit) || [];
+      if (!neu.length) return;
+      leadSeit = neu[neu.length - 1].erstellt_am;
+      if (leadTonAn()) kaching();
+      leadHinweis(neu);
+    } catch (e) { /* still weiter */ }
+  }
+  function leadHinweis(neu) {
+    var el = document.getElementById('ak-lead-hinweis');
+    if (!el) { el = document.createElement('div'); el.id = 'ak-lead-hinweis'; el.className = 'ak-lead-hinweis'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.innerHTML = '<span class="muenze" aria-hidden="true">€</span><div><strong>' + (neu.length === 1 ? 'Neuer Lead!' : neu.length + ' neue Leads!') + '</strong>' +
+      neu.slice(-3).map(function (m) { return '<p>' + esc(m.text) + '</p>'; }).join('') + '</div>';
+    el.classList.remove('zeigen'); void el.offsetWidth; el.classList.add('zeigen');
+    clearTimeout(leadHinweis.t); leadHinweis.t = setTimeout(function () { el.classList.remove('zeigen'); }, 8000);
+  }
+
+  function pushMoeglich() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!CFG.pushSchluessel; }
+  function schluesselBytes(b64) {
+    var p = '='.repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/'));
+    var u = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) u[i] = r.charCodeAt(i); return u;
+  }
+  async function pushAbo() {
+    if (!pushMoeglich()) return null;
+    var reg = await navigator.serviceWorker.getRegistration('./akademie'); if (!reg) return null;
+    return reg.pushManager.getSubscription();
+  }
+  var PUSH = { abo: null, geprueft: false };
+  function pushPruefen() { if (PUSH.geprueft) return; PUSH.geprueft = true; pushAbo().then(function (a) { PUSH.abo = a; if ((pfad()[0] || '') === 'profil' || (pfad()[0] || '') === '') zeigen(); }).catch(function () {}); }
+  function leadKarte() {
+    if (!istAdmin()) return '';
+    pushPruefen();
+    var push;
+    if (!pushMoeglich()) push = '<p class="small muted">Dieses Gerät/dieser Browser unterstützt keine Benachrichtigungen.</p>';
+    else if (istIos() && !alsAppGeoeffnet()) push = '<p class="small">Auf dem iPhone kommen Benachrichtigungen nur in der <b>installierten App</b>: erst „Zum Home-Bildschirm“ (siehe oben), dann in der App hier aktivieren.</p>';
+    else if (PUSH.abo) push = '<p class="small"><span class="ak-tag ok">aktiv auf diesem Gerät</span></p><div class="ak-knoepfe">' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="push-test">Test-Benachrichtigung</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="push-aus">Ausschalten</button></div>';
+    else if (window.Notification && Notification.permission === 'denied') push = '<p class="small">Benachrichtigungen sind für die Akademie blockiert. In den Einstellungen des Handys (Mitteilungen → Akademie) erlauben.</p>';
+    else push = '<div class="ak-knoepfe"><button class="btn btn-primary btn-sm" type="button" data-aktion="push-an">' + ico('glocke') + 'Benachrichtigungen aktivieren</button></div>';
+    return '<section class="ak-karte"><h2>Glückwunsch bei jedem Lead</h2><p class="small mt-8">Schreibt jemand einen Lead, kommt innerhalb einer Minute eine Nachricht mit Namen: „Glückwunsch! … hat noch einen Lead geschrieben“.</p>' +
+      '<h3 class="ak-klein-titel">In der Akademie</h3><label class="ak-schalter"><input type="checkbox" data-lead-ton' + (leadTonAn() ? ' checked' : '') + '> Geld-Geräusch abspielen</label>' +
+      '<div class="ak-knoepfe"><button class="btn btn-ghost btn-sm" type="button" data-aktion="ton-test">Ton testen</button>' +
+      (D.modus === 'demo' ? '<button class="btn btn-ghost btn-sm" type="button" data-aktion="demo-lead">Lead simulieren</button>' : '') + '</div>' +
+      '<h3 class="ak-klein-titel">Aufs Handy (auch wenn die App zu ist)</h3>' + push +
+      '<p class="tiny mt-8">Auf dem Sperrbildschirm erklingt der normale Mitteilungston des Handys – eigene Töne lassen Apple und Android dort nicht zu.</p></section>';
+  }
+
+  /* ---------- Als App installieren ---------- */
+  var installAufforderung = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installAufforderung = e; });
+  window.addEventListener('appinstalled', function () { installAufforderung = null; toast('Die Akademie ist jetzt als App installiert.'); });
+  function alsAppGeoeffnet() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+  function istIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document); }
+  function appHinweisWeg() { try { return localStorage.getItem('solvera-ak-app-hinweis') === 'weg'; } catch (e) { return false; } }
+  /* ort: 'start' (ausblendbarer Hinweis) oder 'profil' (immer) */
+  function appKarte(ort) {
+    if (alsAppGeoeffnet() || (ort === 'start' && appHinweisWeg())) return '';
+    var anleitung = istIos()
+      ? '<ol class="ak-app-schritte"><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben)</li><li><b>„Zum Home-Bildschirm“</b> wählen</li><li>Oben rechts <b>„Hinzufügen“</b> tippen</li></ol>'
+      : installAufforderung ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="app-installieren">' + ico('plus') + 'App installieren</button>'
+      : '<ol class="ak-app-schritte"><li>Im Browser-Menü (⋮ oben rechts) <b>„App installieren“</b> bzw. <b>„Zum Startbildschirm hinzufügen“</b> wählen</li><li>Bestätigen – fertig</li></ol>';
+    return '<section class="ak-karte ak-app"><img src="assets/img/akademie-app-192.png" alt="" width="56" height="56"><div class="txt">' +
+      '<h2>Akademie als App</h2><p>Mit eigenem Symbol auf dem Home-Bildschirm, startet im Vollbild – ohne App Store.' +
+      (istIos() ? ' In der App einmal neu anmelden.' : '') + '</p>' + anleitung + '</div>' +
+      (ort === 'start' ? '<button class="ak-app-zu" type="button" data-aktion="app-hinweis-weg" aria-label="Hinweis ausblenden">×</button>' : '') + '</section>';
+  }
+
+  /* ---------- Provisionsabrechnungen ---------- */
+  function abrMonat(z) {
+    if (!/^\d{4}-\d{2}$/.test(z || '')) return z || '';
+    return new Date(z + '-15T12:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  }
+  function abrTitel(a) { return a.titel || (a.zeitraum ? 'Provision ' + abrMonat(a.zeitraum) : a.datei_name); }
+  function abrEuro(b) { return b == null || b === '' ? '' : Number(b).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); }
+  function abrGroesse(n) { return !n ? '' : n > 1048576 ? (n / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function abrFehlt() {
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Abrechnungen</span><h1>Provisionsabrechnungen</h1></div></div>' +
+      '<div class="ak-hinweis">' + (istAdmin() ? 'Die Datenbank-Erweiterung <code>supabase/erweiterung-abrechnungen.sql</code> ist noch nicht eingespielt. Einmal im SQL Editor ausführen, dann funktioniert dieser Bereich.' : 'Dieser Bereich wird gerade eingerichtet.') + '</div>');
+  }
+  function abrKnoepfe(a) {
+    return '<button class="btn btn-ghost btn-sm" type="button" data-aktion="abr-oeffnen" data-id="' + esc(a.id) + '">' + ico('text') + 'Öffnen</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="abr-laden" data-id="' + esc(a.id) + '">' + ico('laden') + 'Herunterladen</button>';
+  }
+
+  function vAbrechnungen() {
+    if (S.abrFehlt) return abrFehlt();
+    var l = S.abrechnungen || [];
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Deine Unterlagen</span><h1>Provisionsabrechnungen</h1>' +
+      '<p>Hier findest du alle deine Abrechnungen. Nur du und die Vertriebsleitung können sie sehen.</p></div></div>' +
+      (l.length ? '<div class="ak-abr-liste">' + l.map(function (a) {
+        return '<article class="ak-karte ak-abr' + (a.gesehen_am ? '' : ' neu') + '"><span class="ak-symbol gold">' + ico('text') + '</span>' +
+          '<div class="txt"><h2>' + esc(abrTitel(a)) + (a.gesehen_am ? '' : ' <span class="ak-tag woche">neu</span>') + '</h2>' +
+          '<p class="meta">' + [a.zeitraum ? abrMonat(a.zeitraum) : '', 'bereitgestellt am ' + datum(a.erstellt_am), abrGroesse(a.groesse)].filter(Boolean).join(' · ') + '</p>' +
+          (a.notiz ? '<p class="ak-abr-notiz">' + esc(a.notiz) + '</p>' : '') + '</div>' +
+          (a.betrag != null ? '<div class="ak-abr-betrag">' + abrEuro(a.betrag) + '</div>' : '') +
+          '<div class="ak-knoepfe">' + abrKnoepfe(a) + '</div></article>';
+      }).join('') + '</div>' : '<p class="ak-leer">Noch keine Abrechnungen vorhanden. Sobald eine bereitsteht, siehst du sie hier.</p>'));
+  }
+
+  var ABR = { filter: '' };
+  function vAbrechnungenAdmin() {
+    if (S.abrFehlt) return abrFehlt();
+    var partner = S.profile.filter(function (p) { return p.rolle !== 'admin' && p.status === 'aktiv'; })
+      .sort(function (a, b) { return name(a).localeCompare(name(b)); });
+    var nameVon = function (id) { var p = S.profile.filter(function (x) { return x.id === id; })[0]; return p ? name(p) : 'Unbekannt'; };
+    var vormonat = (function () { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
+    var liste = (S.abrechnungen || []).filter(function (a) { return !ABR.filter || a.nutzer_id === ABR.filter; });
+    var offen = (S.abrechnungen || []).filter(function (a) { return !a.gesehen_am; }).length;
+
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Provisionsabrechnungen</h1>' +
+      '<p>Abrechnung hochladen – der Partner sieht sie sofort in seiner Akademie unter „Abrechnungen“, kein E-Mail-Versand nötig. Sie sehen, wer sie schon geöffnet hat.</p></div></div>' +
+      '<div class="ak-raster"><section class="ak-karte"><h2>Neue Abrechnung</h2>' +
+      '<form class="ak-formular mt-16" data-form="abrechnung" novalidate>' +
+      '<div class="field"><label for="abr-partner">Partner</label><select class="select" id="abr-partner" name="nutzer_id" required><option value="">Bitte wählen …</option>' +
+      partner.map(function (p) { return '<option value="' + esc(p.id) + '"' + (ABR.filter === p.id ? ' selected' : '') + '>' + esc(name(p)) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="ak-zwei">' + feld('zeitraum', 'Monat', 'month', 'value="' + vormonat + '"') + feld('betrag', 'Betrag in € (optional)', 'text', 'inputmode="decimal" placeholder="z. B. 2.450,00"') + '</div>' +
+      feld('titel', 'Titel (optional)', 'text', 'placeholder="Standard: Provision ' + esc(abrMonat(vormonat)) + '"') +
+      '<div class="field"><label for="abr-notiz">Notiz für den Partner (optional)</label><textarea class="textarea" id="abr-notiz" name="notiz" rows="2"></textarea></div>' +
+      '<div class="field"><label for="abr-datei">Datei (PDF, Bild oder Excel, max. 25 MB)</label><input class="input" id="abr-datei" name="datei" type="file" accept="application/pdf,image/*,.xlsx,.xls" required></div>' +
+      '<div class="form-msg err" role="alert"></div><div><button class="btn btn-primary" type="submit">' + ico('plus') + 'Hochladen und bereitstellen</button></div></form></section>' +
+
+      '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Bereitgestellt</h2>' +
+      '<select class="select ak-abr-filter" data-abr-filter aria-label="Partner filtern"><option value="">Alle Partner</option>' +
+      partner.map(function (p) { return '<option value="' + esc(p.id) + '"' + (ABR.filter === p.id ? ' selected' : '') + '>' + esc(name(p)) + '</option>'; }).join('') + '</select></div>' +
+      '<p class="tiny">' + (S.abrechnungen || []).length + ' Abrechnungen · ' + offen + ' noch nicht geöffnet</p>' +
+      (liste.length ? '<ul class="ak-abr-admin">' + liste.map(function (a) {
+        return '<li><div><strong>' + esc(nameVon(a.nutzer_id)) + '</strong> · ' + esc(abrTitel(a)) + (a.betrag != null ? ' · ' + abrEuro(a.betrag) : '') +
+          '<small>' + esc(a.datei_name) + ' · hochgeladen ' + datum(a.erstellt_am, true) + '</small></div>' +
+          '<span class="ak-tag ' + (a.gesehen_am ? 'ok' : '') + '">' + (a.gesehen_am ? 'geöffnet ' + relativ(a.gesehen_am) : 'noch nicht geöffnet') + '</span>' +
+          '<div class="ak-knoepfe"><button class="btn btn-ghost btn-sm" type="button" data-aktion="abr-oeffnen" data-id="' + esc(a.id) + '">Öffnen</button>' +
+          '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="abr-loeschen" data-id="' + esc(a.id) + '">Löschen</button></div></li>';
+      }).join('') + '</ul>' : '<p class="ak-leer mt-16">Noch keine Abrechnungen hochgeladen.</p>') + '</section></div>');
+  }
+  function abrSuchen(id) { return (S.abrechnungen || []).filter(function (a) { return String(a.id) === String(id); })[0]; }
+  async function abrAufrufen(id, herunterladen) {
+    var a = abrSuchen(id); if (!a) return;
+    // Fenster sofort öffnen (sonst blockiert Safari das Popup nach dem Warten)
+    var w = herunterladen ? null : window.open('about:blank', '_blank');
+    try {
+      var url = await D.abrechnungAdresse(a, herunterladen);
+      if (w) w.location.href = url; else location.href = url;
+      if (!istAdmin() && !a.gesehen_am) {
+        a.gesehen_am = new Date().toISOString();
+        D.abrechnungGesehen(a.id).catch(function () {});
+        navZeichnen(); if ((pfad()[0] || '') === 'abrechnungen') { var y = window.scrollY; vAbrechnungen(); window.scrollTo(0, y); }
+      }
+    } catch (err) { if (w) w.close(); fehlerZeigen(err); }
+  }
+
   /* ---------- Leitstand: Startseite für Admins ---------- */
   var LS = { punkte: null, laedt: false };
   var WICHTIG = ['fahrzeit', 'feierabend', 'erinnerung'];
@@ -502,7 +689,7 @@
 
     setzen('<section class="ak-hallo"><span class="eyebrow">Leitstand</span><h1>' + gruss + ', ' + esc(S.profil.vorname || name(S.profil)) + '</h1>' +
       '<p>' + (wichtig.length ? wichtig.length + ' wichtige Meldung' + (wichtig.length === 1 ? '' : 'en') + ' offen.' : 'Keine wichtigen Meldungen offen.') +
-      (zeilen.length ? ' Heute unterwegs: ' + zeilen.length + ' Mitarbeiter, ' + fmt(zeilen.reduce(function (a, t) { return a + t.anzahl; }, 0)) + ' Häuser.' : '') + '</p></section>' +
+      (zeilen.length ? ' Heute unterwegs: ' + zeilen.length + ' Mitarbeiter, ' + fmt(zeilen.reduce(function (a, t) { return a + t.anzahl; }, 0)) + ' Häuser.' : '') + '</p></section>' + appKarte('start') +
 
       '<div class="ak-raster"><section class="ak-karte"><div class="ak-karte-kopf"><h2>Wichtige Meldungen</h2>' +
       (sonstige ? '<a href="#/admin/meldungen">' + sonstige + ' weitere</a>' : '<a href="#/admin/meldungen">Alle Meldungen</a>') + '</div>' +
@@ -518,7 +705,7 @@
         return '<li><div><strong>' + esc(t.name) + '</strong><small>' + fmt(t.anzahl) + ' Häuser · ' + rtUhr(t.erste) + '–' + rtUhr(t.letzte) + ' Uhr · ' + fmt(t.nicht) + ' nicht angetroffen</small></div>' +
           '<span class="ak-tag ' + z[0] + '">' + z[1] + '</span></li>';
       }).join('') + '</ul>' : '<p class="ak-leer">Heute hat noch niemand ein Haus in der Gebietsplanung angeklickt.</p>') +
-      '<div class="ak-knoepfe"><a class="btn btn-ghost btn-sm" href="#/admin/callcenter">' + ico('telefon') + 'Callcenter</a><a class="btn btn-ghost btn-sm" href="#/admin/team">' + ico('pokal') + 'Team-Leistung</a></div>' +
+      '<div class="ak-knoepfe"><a class="btn btn-ghost btn-sm" href="#/profil">' + ico('glocke') + 'Lead-Benachrichtigungen</a><a class="btn btn-ghost btn-sm" href="#/admin/callcenter">' + ico('telefon') + 'Callcenter</a><a class="btn btn-ghost btn-sm" href="#/admin/team">' + ico('pokal') + 'Team-Leistung</a></div>' +
       '</section></div>');
   }
   function rtUhr(iso) { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
@@ -533,7 +720,11 @@
     var stunde = new Date().getHours();
     var gruss = stunde < 11 ? 'Guten Morgen' : stunde < 18 ? 'Hallo' : 'Guten Abend';
 
+    var abrNeu = (S.abrechnungen || []).filter(function (a) { return !a.gesehen_am; });
     setzen(
+      (abrNeu.length ? '<a class="ak-abr-hinweis" href="#/abrechnungen"><span class="ak-symbol gold">' + ico('text') + '</span><span><strong>' +
+        (abrNeu.length === 1 ? 'Neue Provisionsabrechnung' : abrNeu.length + ' neue Provisionsabrechnungen') + '</strong><small>' +
+        esc(abrTitel(abrNeu[0])) + ' – jetzt ansehen</small></span>' + ico('rechts') + '</a>' : '') +
       '<section class="ak-hallo"><span class="eyebrow">Solvera Akademie</span>' +
       '<h1>' + gruss + ', ' + esc(S.profil.vorname || name(S.profil)) + '</h1>' +
       '<p>' + (g.fertig === 0 ? 'Schön, dass du dabei bist. Starte mit der ersten Lektion – sie dauert nur wenige Minuten.'
@@ -543,7 +734,7 @@
         (S.meinF[weiter.id] ? 'Weiter mit' : 'Als Nächstes') + ' · ' + esc(STUFEN.filter(function (s) { return s.id === weiter.stufe; })[0].name) +
         '</small><strong>' + esc(weiter.titel) + '</strong></div>' +
         '<a class="btn btn-primary" href="#/lektion/' + esc(weiter.id) + '">' + (S.meinF[weiter.id] ? 'Fortsetzen' : 'Starten') + '</a></div>' : '') +
-      '</section>' +
+      '</section>' + appKarte('start') +
 
       '<div class="ak-raster"><div class="ak-spalte">' +
       '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Dein Ausbildungsstand</h2><a href="#/lektionen">Alle Lektionen</a></div>' +
@@ -729,7 +920,7 @@
       pwFeld('passwort', 'Neues Passwort', 'autocomplete="new-password" required') +
       pwFeld('passwort2', 'Wiederholen', 'autocomplete="new-password" required') +
       '</div><div class="form-msg err" role="alert"></div><div><button class="btn btn-ghost" type="submit">Passwort ändern</button></div></form></section>' +
-      '</div><div class="ak-spalte"><section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
+      '</div><div class="ak-spalte">' + appKarte('profil') + leadKarte() + '<section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
       '<div><dt>E-Mail</dt><dd>' + esc(p.email) + '</dd></div>' +
       '<div><dt>Rolle</dt><dd>' + (p.rolle === 'admin' ? 'Admin' : 'Vertriebspartner') + '</dd></div>' +
       '<div><dt>Dabei seit</dt><dd>' + datum(p.erstellt_am) + '</dd></div></dl>' +
@@ -847,6 +1038,9 @@
       '<div><h1 style="margin:0">' + esc(name(p)) + '</h1><p style="margin-top:2px">' + esc(g.aktuell === 'Abgeschlossen' ? 'Alle Stufen abgeschlossen' : 'Aktuelle Stufe: ' + g.aktuell) + ' · ' + g.prozent + ' % gesamt</p></div></div>' +
       '<div class="ak-knoepfe" style="margin:0">' +
       '<a class="btn btn-ghost btn-sm" href="#/admin/leistung/' + esc(p.id) + '">' + ico('tacho') + 'Leistung</a>' +
+      (p.rolle !== 'admin' ? '<span class="ak-rechte" title="Zusätzlich sichtbar für diesen Partner">Darf sehen:' + [['team', 'Team'], ['routen', 'Routen']].map(function (r) {
+        return '<label class="ak-schalter"><input type="checkbox" data-recht="' + r[0] + '" data-id="' + esc(p.id) + '"' + ((p.rechte || []).indexOf(r[0]) !== -1 ? ' checked' : '') + '> ' + r[1] + '</label>';
+      }).join('') + '</span>' : '') +
       (p.status !== 'aktiv' ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="status" data-id="' + esc(p.id) + '" data-wert="aktiv">Freischalten</button>' : '') +
       (p.status !== 'gesperrt' ? '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="status" data-id="' + esc(p.id) + '" data-wert="gesperrt">Sperren</button>' : '') +
       '</div></div>' +
@@ -1033,7 +1227,7 @@
   }
 
   function vMeldungen() {
-    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr' };
+    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr', abrechnung: 'text' };
     var kannDesktop = window.Notification && Notification.permission === 'default';
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Meldungen</h1>' +
       '<p>Neue Registrierungen und abgeschlossene Videos. Per E-Mail kommen sie, sobald der Mail-Versand eingerichtet ist (siehe Anleitung).</p></div>' +
@@ -1464,8 +1658,8 @@
     }[team.sort]);
     var t = summeCrm(zeitraum(S.crmZahlen.filter(function (b) { return partner.some(function (p) { return p.id === b.nutzer_id; }); }), team.zeit));
     var zeitName = { heute: 'heute', woche: 'diese Woche', monat: 'diesen Monat' }[team.zeit];
-    setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Team-Leistung</h1><p>Türen, Leads, Qualifizierung und Storno aller aktiven Partner – ' + zeitName + '.</p></div>' +
-      '<a class="btn btn-ghost btn-sm" href="#/admin/crm">' + ico('laden') + 'CRM-Abgleich</a></div>' +
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">' + (istAdmin() ? 'Admin' : 'Team') + '</span><h1>Team-Leistung</h1><p>Türen, Leads, Qualifizierung und Storno aller aktiven Partner – ' + zeitName + '.</p></div>' +
+      (istAdmin() ? '<a class="btn btn-ghost btn-sm" href="#/admin/crm">' + ico('laden') + 'CRM-Abgleich</a>' : '') + '</div>' +
       '<div class="ak-filter" role="group" aria-label="Zeitraum">' + [['heute', 'Heute'], ['woche', 'Diese Woche'], ['monat', 'Dieser Monat']].map(function (x) {
         return '<button type="button" data-aktion="team-zeit" data-wert="' + x[0] + '" aria-pressed="' + (team.zeit === x[0]) + '">' + x[1] + '</button>';
       }).join('') + '</div>' +
@@ -1480,7 +1674,7 @@
       }).join('') + '</select></div>' +
       (zeilen.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>#</th><th>Partner</th><th>Wert</th><th>Türen</th><th>Nicht angetr.</th><th>Leads</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th><th>Arbeitstage</th><th>Letzter Lead</th></tr></thead><tbody>' +
         zeilen.map(function (z, i) {
-          return '<tr class="klickbar" data-aktion="leistung" data-id="' + esc(z.p.id) + '" tabindex="0"><td class="zahlen">' + (i + 1) + '</td>' +
+          return (istAdmin() ? '<tr class="klickbar" data-aktion="leistung" data-id="' + esc(z.p.id) + '" tabindex="0">' : '<tr>') + '<td class="zahlen">' + (i + 1) + '</td>' +
             '<td class="name"><strong>' + esc(name(z.p)) + '</strong><small>' + esc(z.p.region || '') + '</small></td>' +
             '<td>' + (z.ovr ? '<span class="ak-ovr ' + (z.ovr >= 75 ? 'gold' : z.ovr >= 65 ? 'silber' : 'bronze') + '">' + z.ovr + '</span>' : '<span class="muted">–</span>') + '</td>' +
             '<td class="zahlen">' + (z.t.tueren ? fmt(z.t.tueren) : '–') + '</td><td class="zahlen">' + (z.t.tueren ? fmt(z.t.werte.niemand_erreicht || 0) : '–') + '</td><td class="zahlen"><b>' + fmt(z.c.leads) + '</b></td><td class="zahlen">' + fmt(z.c.quali) + '</td><td class="zahlen">' + fmt(z.c.offen) + '</td><td class="zahlen">' + fmt(z.c.nicht) + '</td>' +
@@ -1917,7 +2111,7 @@
   function vRouten() {
     if (!RT.tag) RT.tag = heuteIso();
     if (RT.punkte === null && !RT.laedt) { rtLaden(); }
-    var admin = istAdmin();
+    var admin = pfad()[0] === 'admin' && darf('routen');
     var alle = RT.punkte || [];
     var personen = {};
     alle.forEach(function (x) { var k = rtSchluessel(x); personen[k] = personen[k] || { name: rtName(x), anzahl: 0 }; personen[k].anzahl++; });
@@ -1929,7 +2123,7 @@
     var zaehl = {}; punkte.forEach(function (x) { zaehl[x.status] = (zaehl[x.status] || 0) + 1; });
     var tagName = new Date(RT.tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
 
-    var html = '<div class="ak-kopf"><div><span class="eyebrow">' + (admin ? 'Admin' : 'Deine Route') + '</span><h1>' + (admin ? 'Routen' : 'Meine Route') + '</h1>' +
+    var html = '<div class="ak-kopf"><div><span class="eyebrow">' + (admin ? (istAdmin() ? 'Admin' : 'Team') : 'Deine Route') + '</span><h1>' + (admin ? 'Routen' : 'Meine Route') + '</h1>' +
       '<p>Jedes in der Gebietsplanung angeklickte Haus mit Uhrzeit, in der Reihenfolge der Klicks. Aktualisiert alle 10 Minuten. Gespeichert werden nur Koordinaten, Uhrzeit und Ergebnis, keine Adressen; nach 30 Tagen wird gelöscht.</p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-neu">' + ico('laden') + 'Aktualisieren</button></div>' +
       '<div class="ak-cc-tage"><button class="btn btn-ghost btn-sm" type="button" data-aktion="rt-tag" data-wert="-1" aria-label="Vortag">' + ico('links') + '</button>' +
@@ -2012,7 +2206,7 @@
     if (OFFEN.indexOf(h) !== -1) { history.replaceState(null, '', '#/'); h = ''; p = []; navZeichnen(); }
     if (S.profil.status !== 'aktiv') { if (h === 'profil') vProfil(); else vZustand(); fokus(); return; }
 
-    if (h === 'admin' && !istAdmin()) { geheZu(''); return; }
+    if (h === 'admin' && !istAdmin() && !((p[1] === 'team' && darf('team')) || (p[1] === 'routen' && darf('routen')))) { geheZu(''); return; }
     switch (h) {
       case '': vUebersicht(); break;
       case 'lektionen': vLektionen(); break;
@@ -2023,6 +2217,7 @@
       case 'dashboard': vDashboard(); break;
       case 'mitteilungen': vPartnerMitteilungen(); break;
       case 'route': vRouten(); break;
+      case 'abrechnungen': vAbrechnungen(); break;
       case 'admin':
         if (!p[1]) vAdmin();
         else if (p[1] === 'partner') vPartner(p[2]);
@@ -2037,6 +2232,7 @@
         else if (p[1] === 'crm') vCrm();
         else if (p[1] === 'callcenter') vCallcenter();
         else if (p[1] === 'routen') vRouten();
+        else if (p[1] === 'abrechnungen') vAbrechnungenAdmin();
         else vNichtGefunden();
         break;
       default: vNichtGefunden();
@@ -2058,6 +2254,8 @@
     if (S.profil.status === 'aktiv') await ladeAlles();
     clearInterval(abfrage);
     abfrage = setInterval(function () { meldungenAbfragen(); mitteilungenAbfragen(); }, 60000);
+    clearInterval(anmeldungAbschliessen.lead);
+    if (istAdmin()) anmeldungAbschliessen.lead = setInterval(leadsAbfragen, 20000);
   }
 
   /* =======================================================================
@@ -2084,6 +2282,23 @@
   function emailOk(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
 
   var FORMULARE = {
+    abrechnung: async function (form, w) {
+      var datei = form.elements.datei.files && form.elements.datei.files[0];
+      if (!w.nutzer_id) return formFehler(form, 'Bitte einen Partner wählen.');
+      if (!datei) return formFehler(form, 'Bitte eine Datei auswählen.');
+      if (datei.size > 25 * 1048576) return formFehler(form, 'Die Datei ist größer als 25 MB.');
+      var betrag = null;
+      if (w.betrag) {
+        betrag = Number(w.betrag.replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+        if (isNaN(betrag)) return formFehler(form, 'Der Betrag ist keine Zahl.');
+      }
+      var r = await D.abrechnungHochladen(w.nutzer_id, datei, { zeitraum: w.zeitraum || '', titel: w.titel || (w.zeitraum ? 'Provision ' + abrMonat(w.zeitraum) : ''), notiz: w.notiz || '', betrag: betrag });
+      S.abrechnungen = [(r && r[0]) || {}].concat(S.abrechnungen || []);
+      ABR.filter = w.nutzer_id;
+      var p = S.profile.filter(function (x) { return x.id === w.nutzer_id; })[0];
+      toast('Abrechnung für ' + (p ? name(p) : 'den Partner') + ' bereitgestellt.');
+      vAbrechnungenAdmin();
+    },
     anmelden: async function (form, w) {
       if (!pflicht(form, ['email', 'passwort'])) return formFehler(form, 'Bitte E-Mail-Adresse und Passwort eingeben.');
       await D.anmelden(w.email, w.passwort);
@@ -2314,6 +2529,47 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'ton-test': function () { kaching(); },
+    'demo-lead': async function () { await D.demoLead(); leadsAbfragen(); },
+    'push-an': async function () {
+      var erlaubt = await Notification.requestPermission();
+      if (erlaubt !== 'granted') { toast('Benachrichtigungen wurden nicht erlaubt.', true); zeigen(); return; }
+      var reg = await navigator.serviceWorker.register('akademie-sw.js', { scope: './akademie' });
+      await navigator.serviceWorker.ready;
+      var abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: schluesselBytes(CFG.pushSchluessel) });
+      await D.pushAboSpeichern(S.profil.id, abo, (istIos() ? 'iPhone/iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'Computer'));
+      PUSH.abo = abo; toast('Aktiviert. Ab jetzt kommt bei jedem Lead eine Nachricht.'); zeigen();
+    },
+    'push-aus': async function () {
+      var abo = PUSH.abo || await pushAbo();
+      if (abo) { await D.pushAboLoeschen(abo.endpoint).catch(function () {}); await abo.unsubscribe().catch(function () {}); }
+      PUSH.abo = null; toast('Benachrichtigungen auf diesem Gerät ausgeschaltet.'); zeigen();
+    },
+    'push-test': async function () {
+      if (D.modus === 'demo') { toast('Im Demo-Modus werden keine Benachrichtigungen verschickt.'); return; }
+      var r = await D.crmAufrufen('push_test');
+      toast(r && r.push ? 'Test an ' + r.push + ' Gerät' + (r.push === 1 ? '' : 'e') + ' geschickt.' : 'Keine Nachricht verschickt – ist die Einrichtung in Supabase abgeschlossen?', !(r && r.push));
+    },
+    'app-installieren': async function () {
+      if (!installAufforderung) return;
+      installAufforderung.prompt();
+      try { await installAufforderung.userChoice; } catch (e) { /* egal */ }
+      installAufforderung = null; zeigen();
+    },
+    'app-hinweis-weg': function (el) {
+      try { localStorage.setItem('solvera-ak-app-hinweis', 'weg'); } catch (e) { /* egal */ }
+      var k = el.closest('.ak-app'); if (k) k.remove();
+      toast('Ausgeblendet. Die Anleitung findest du jederzeit unter Profil.');
+    },
+    'abr-oeffnen': function (el) { return abrAufrufen(el.getAttribute('data-id'), false); },
+    'abr-laden': function (el) { return abrAufrufen(el.getAttribute('data-id'), true); },
+    'abr-loeschen': async function (el) {
+      var a = abrSuchen(el.getAttribute('data-id')); if (!a) return;
+      if (!confirm('Abrechnung „' + abrTitel(a) + '“ löschen? Der Partner sieht sie dann nicht mehr.')) return;
+      await D.abrechnungLoeschen(a);
+      S.abrechnungen = S.abrechnungen.filter(function (x) { return x.id !== a.id; });
+      toast('Abrechnung gelöscht.'); vAbrechnungenAdmin();
+    },
     'meldung-erledigt': async function (el) {
       var id = el.getAttribute('data-id');
       await D.meldungGelesen(id);
@@ -2401,6 +2657,20 @@
     if (e.target.id === 'video_datei') videoHochladen(e.target);
     if (e.target.hasAttribute('data-team-sort')) { team.sort = e.target.value; vTeam(); }
     if (e.target.hasAttribute('data-rt-person')) { RT.person = e.target.value; vRouten(); }
+    if (e.target.hasAttribute('data-lead-ton')) {
+      try { localStorage.setItem('solvera-ak-lead-ton', e.target.checked ? 'an' : 'aus'); } catch (e2) { /* egal */ }
+      if (e.target.checked) kaching();
+    }
+    if (e.target.hasAttribute('data-recht')) {
+      var rp = S.profile.filter(function (x) { return x.id === e.target.getAttribute('data-id'); })[0];
+      if (rp) {
+        var rr = (rp.rechte || []).filter(function (x) { return x !== e.target.getAttribute('data-recht'); });
+        if (e.target.checked) rr.push(e.target.getAttribute('data-recht'));
+        D.rechteSpeichern(rp.id, rr).then(function () { rp.rechte = rr; toast('Gespeichert. Gilt beim nächsten Öffnen der Akademie.'); })
+          .catch(function (err) { e.target.checked = !e.target.checked; fehlerZeigen(err); });
+      }
+    }
+    if (e.target.hasAttribute('data-abr-filter')) { ABR.filter = e.target.value; vAbrechnungenAdmin(); }
     if (e.target.hasAttribute('data-cc-feld')) {
       var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};
       ccDaten[ccFeld] = ccWert;
@@ -2428,6 +2698,9 @@
   /* =======================================================================
      Start
      ======================================================================= */
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('akademie-sw.js', { scope: './akademie' }).catch(function () { /* ohne Offline-Speicher weiter */ });
+  }
   (async function () {
     demoLeiste();
     try {

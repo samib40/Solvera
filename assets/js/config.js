@@ -164,6 +164,10 @@ window.SOLVERA = {
        (macht Bildschirmaufnahmen nachverfolgbar). true = an, false = aus */
     wasserzeichen: false,
 
+    /* Öffentlicher Schlüssel für Handy-Benachrichtigungen (Web Push).
+       Der zugehörige private Schlüssel liegt nur in Supabase (Secret VAPID_PRIVAT). */
+    pushSchluessel: 'BPuEy7Lx--Apjz-YisOFdAeKH-qL7U43RRoPyBCGy2ce0-SUnU_FbiPmV_lkrt48JUjEI802L1A4URylFh9fp3I',
+
     /* Fotos für die Spielerkarte: E-Mail des Partners → Bilddatei
        (quadratisch, etwa 360 × 360 px, unter assets/img/akademie/) */
     fotos: {
