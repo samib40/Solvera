@@ -517,6 +517,45 @@ async function neueLeadsPruefen(token: string) {
   return { heute: leads.length, neu: neu.length, push };
 }
 
+// ---------- Erfolge: Wochenverdienst ab 2.000 € brutto (stündlich) ----------
+const PROVISION_NETTO = 70, MWST = 0.19, ERFOLG_AB = 2000, ERFOLG_SCHRITT = 500;
+const euro = (n: number) => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+function wocheVon(datum: string): string {
+  const d = new Date(datum + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10);
+}
+async function erfolgePruefen(leads: any[], zuordnung: Map<string, string>, profile: any[]) {
+  const heute = berlinHeute().datum, woche = wocheVon(heute);
+  const proId = new Map<string, number>();
+  for (const l of leads) {
+    const t = datumVon(l);
+    if (!t || t < woche || t > heute || String(l?.status || '') !== 'Qualifiziert') continue;
+    const id = zuordnung.get(klein(erstellerVon(l)));
+    if (id) proId.set(id, (proId.get(id) || 0) + 1);
+  }
+  const alleProfile = await db('profile?select=id,rolle');
+  const admins = new Set(alleProfile.filter((p: any) => p.rolle === 'admin').map((p: any) => p.id));
+  const neu: any[] = [];
+  for (const [id, n] of proId) {
+    const brutto = Math.round(n * PROVISION_NETTO * (1 + MWST) * 100) / 100;
+    if (brutto < ERFOLG_AB) continue;
+    const stufe = ERFOLG_AB + Math.floor((brutto - ERFOLG_AB) / ERFOLG_SCHRITT) * ERFOLG_SCHRITT;
+    if (!(await einmalig(`erfolg-${id}-${woche}-${stufe}`))) continue;
+    const p = profile.find((x: any) => x.id === id) || {};
+    const vorname = p.vorname || 'du', voll = `${p.vorname || ''} ${p.nachname || ''}`.trim() || 'Ein Partner';
+    await db('erfolge', { methode: 'POST', prefer: 'resolution=ignore-duplicates', daten: { nutzer_id: id, woche, stufe, betrag: brutto, leads: n } });
+    const titel = stufe === ERFOLG_AB ? `🏆 Glückwunsch, ${vorname}!` : `🔥 Wahnsinn, ${vorname}!`;
+    const text = stufe === ERFOLG_AB
+      ? `Hey ${vorname}, Glückwunsch! Du hast diese Woche schon ${euro(brutto)} verdient – mit ${n} qualifizierten Leads. Weiter so!`
+      : `Hey ${vorname}, du hast diese Woche schon ${euro(brutto)} verdient – ${n} qualifizierte Leads. Du bist nicht zu stoppen!`;
+    await pushen(titel, text, (a) => a.nutzer_id === id).catch(() => 0);
+    const adminText = `${voll} hat diese Woche schon ${euro(brutto)} brutto verdient (${n} qualifizierte Leads).`;
+    await db('meldungen', { methode: 'POST', daten: { art: 'erfolg', nutzer_id: id, text: '🏆 ' + adminText } });
+    await pushen('🏆 Starke Woche', adminText, (a) => admins.has(a.nutzer_id) && a.nutzer_id !== id).catch(() => 0);
+    neu.push({ name: voll, betrag: brutto, leads: n, stufe });
+  }
+  return { woche, neu };
+}
+
 // ---------- Routen (alle 10 Minuten) ----------
 /* Erkennt neu angeklickte Häuser: Gebiete mit geändertem Stand → Häuserliste
    vergleichen → für jedes geänderte Haus die Details (exakte Uhrzeit, wer)
@@ -751,6 +790,10 @@ Deno.serve(async (req) => {
     // Jede Nacht wird der Stand jedes Gebiets gemerkt. Neu angeklickte Häuser
     // (Zuwachs je Status außer „nicht besucht“) zählen als geklingelte Türen
     // des zugewiesenen Mitarbeiters.
+    let erfolgErgebnis: any = null;
+    try { erfolgErgebnis = await erfolgePruefen(leads, zuordnung, profile); }
+    catch (e) { erfolgErgebnis = { fehler: e instanceof Error ? e.message : String(e) }; }
+
     const tuerenErgebnis = await tuerenAbgleichen(token, zuordnung, profile);
     let terminErgebnis: any = null;
     try { terminErgebnis = await termineAbgleichen(token, leads); }
@@ -760,7 +803,7 @@ Deno.serve(async (req) => {
     await db('crm_abgleiche', { methode: 'POST', daten: {
       ok: true, leads: leads.length, zugeordnet, nicht_zugeordnet: fehlt,
       meldung: [meldung, tuerenErgebnis.meldung].filter(Boolean).join(' ') } });
-    return antwort({ ok: true, modus, ab, leads: leads.length, zugeordnet, nicht_zugeordnet: fehlt, meldung, tueren: tuerenErgebnis, termine: terminErgebnis });
+    return antwort({ ok: true, modus, ab, leads: leads.length, zugeordnet, nicht_zugeordnet: fehlt, meldung, tueren: tuerenErgebnis, termine: terminErgebnis, erfolge: erfolgErgebnis });
   } catch (e) {
     const meldung = e instanceof Error ? e.message : String(e);
     try { await db('crm_abgleiche', { methode: 'POST', daten: { ok: false, meldung } }); } catch { /* egal */ }

@@ -239,6 +239,7 @@
       }
       S.crmFehlt = false;
     } catch (err) { S.crmZahlen = []; S.crmFehlt = true; }
+    try { S.erfolge = await D.erfolge() || []; } catch (err) { S.erfolge = []; }
     try { S.abrechnungen = await D.abrechnungen() || []; S.abrFehlt = false; }
     catch (err) { S.abrechnungen = []; S.abrFehlt = true; }
     S.geladen = true;
@@ -533,23 +534,107 @@
   }
   var PUSH = { abo: null, geprueft: false };
   function pushPruefen() { if (PUSH.geprueft) return; PUSH.geprueft = true; pushAbo().then(function (a) { PUSH.abo = a; if ((pfad()[0] || '') === 'profil' || (pfad()[0] || '') === '') zeigen(); }).catch(function () {}); }
-  function leadKarte() {
-    if (!istAdmin()) return '';
+  function pushBereich() {
     pushPruefen();
     var push;
     if (!pushMoeglich()) push = '<p class="small muted">Dieses Gerät/dieser Browser unterstützt keine Benachrichtigungen.</p>';
     else if (istIos() && !alsAppGeoeffnet()) push = '<p class="small">Auf dem iPhone kommen Benachrichtigungen nur in der <b>installierten App</b>: erst „Zum Home-Bildschirm“ (siehe oben), dann in der App hier aktivieren.</p>';
     else if (PUSH.abo) push = '<p class="small"><span class="ak-tag ok">aktiv auf diesem Gerät</span></p><div class="ak-knoepfe">' +
-      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="push-test">Test-Benachrichtigung</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="' + (istAdmin() ? 'push-test' : 'push-test-lokal') + '">Test-Benachrichtigung</button>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="push-aus">Ausschalten</button></div>';
     else if (window.Notification && Notification.permission === 'denied') push = '<p class="small">Benachrichtigungen sind für die Akademie blockiert. In den Einstellungen des Handys (Mitteilungen → Akademie) erlauben.</p>';
     else push = '<div class="ak-knoepfe"><button class="btn btn-primary btn-sm" type="button" data-aktion="push-an">' + ico('glocke') + 'Benachrichtigungen aktivieren</button></div>';
+    return push;
+  }
+  function partnerPushKarte(ort) {
+    if (istAdmin()) return '';
+    if (ort === 'start') { pushPruefen(); if (!pushMoeglich() || !alsAppGeoeffnet() || PUSH.abo || !PUSH.geprueft || (window.Notification && Notification.permission === 'denied')) return ''; }
+    return '<section class="ak-karte' + (ort === 'start' ? ' ak-app' : '') + '"><h2>Benachrichtigungen</h2><p class="small mt-8">Bekomme eine Nachricht aufs Handy – zum Beispiel, wenn du in einer Woche über 2.000 € verdienst, bei neuen Schulungen und Mitteilungen.</p>' +
+      pushBereich() + (D.modus === 'demo' && ort !== 'start' ? '<div class="ak-knoepfe"><button class="btn btn-ghost btn-sm" type="button" data-aktion="demo-erfolg">Wochen-Erfolg simulieren</button></div>' : '') + '</section>';
+  }
+  function leadKarte() {
+    if (!istAdmin()) return '';
+    var push = pushBereich();
     return '<section class="ak-karte"><h2>Glückwunsch bei jedem Lead</h2><p class="small mt-8">Schreibt jemand einen Lead, kommt innerhalb einer Minute eine Nachricht mit Namen: „Glückwunsch! … hat noch einen Lead geschrieben“.</p>' +
       '<h3 class="ak-klein-titel">In der Akademie</h3><label class="ak-schalter"><input type="checkbox" data-lead-ton' + (leadTonAn() ? ' checked' : '') + '> Geld-Geräusch abspielen</label>' +
       '<div class="ak-knoepfe"><button class="btn btn-ghost btn-sm" type="button" data-aktion="ton-test">Ton testen</button>' +
       (D.modus === 'demo' ? '<button class="btn btn-ghost btn-sm" type="button" data-aktion="demo-lead">Lead simulieren</button>' : '') + '</div>' +
       '<h3 class="ak-klein-titel">Aufs Handy (auch wenn die App zu ist)</h3>' + push +
       '<p class="tiny mt-8">Auf dem Sperrbildschirm erklingt der normale Mitteilungston des Handys – eigene Töne lassen Apple und Android dort nicht zu.</p></section>';
+  }
+
+  /* ---------- Erfolg: Wochenverdienst feiern ---------- */
+  var feierOffen = false;
+  function euro(n) { return Number(n).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); }
+  function fanfare() {
+    var a = audioBereit(); if (!a) return;
+    kaching();
+    var t = a.currentTime + 0.45;
+    [[523.25, 0], [659.25, 0.12], [783.99, 0.24], [1046.5, 0.38]].forEach(function (x) {
+      ['triangle', 'sine'].forEach(function (typ, j) {
+        var o = a.createOscillator(), g = a.createGain(); o.type = typ; o.frequency.value = x[0] * (j ? 2 : 1);
+        var s0 = t + x[1], lang = x[1] > 0.3 ? 1.1 : 0.32;
+        g.gain.setValueAtTime(0.0001, s0); g.gain.exponentialRampToValueAtTime(j ? 0.05 : 0.16, s0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s0 + lang);
+        o.connect(g); g.connect(a.destination); o.start(s0); o.stop(s0 + lang + 0.05);
+      });
+    });
+  }
+  function konfetti(rahmen) {
+    var c = document.createElement('canvas'); c.className = 'ak-konfetti'; rahmen.appendChild(c);
+    var w = c.width = window.innerWidth * (window.devicePixelRatio || 1), h = c.height = window.innerHeight * (window.devicePixelRatio || 1);
+    var x = c.getContext('2d'), farben = ['#e8c877', '#c99a2e', '#fff1b8', '#ffffff', '#b8862b', '#f4d98b'];
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var teile = []; for (var i = 0; i < 160; i++) teile.push({ x: w / 2 + (Math.random() - .5) * w * .3, y: h * .45, vx: (Math.random() - .5) * w * .018, vy: -Math.random() * h * .022 - h * .006,
+      r: (Math.random() * 6 + 4) * (window.devicePixelRatio || 1), f: farben[i % farben.length], d: Math.random() * 6, m: Math.random() < .25 });
+    var start = performance.now();
+    (function schritt(jetzt) {
+      var t = (jetzt - start) / 1000; x.clearRect(0, 0, w, h);
+      teile.forEach(function (p) {
+        p.vy += h * .0006; p.vx *= .992; p.x += p.vx; p.y += p.vy; p.d += .12;
+        x.save(); x.translate(p.x, p.y); x.rotate(p.d); x.fillStyle = p.f;
+        if (p.m) { x.beginPath(); x.arc(0, 0, p.r * .8, 0, 6.3); x.fill(); x.fillStyle = 'rgba(120,80,0,.35)'; x.fillRect(-p.r * .15, -p.r * .5, p.r * .3, p.r); }
+        else x.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2 * Math.abs(Math.cos(p.d)) + 1);
+        x.restore();
+      });
+      if (t < 5 && document.body.contains(c)) requestAnimationFrame(schritt);
+    })(start);
+  }
+  function erfolgZeigen(e) {
+    if (feierOffen || !e) return;
+    feierOffen = true;
+    var vorname = S.profil.vorname || name(S.profil);
+    var h = document.createElement('div'); h.className = 'ak-feier'; h.setAttribute('role', 'dialog'); h.setAttribute('aria-modal', 'true'); h.setAttribute('aria-label', 'Glückwunsch');
+    h.innerHTML = '<div class="ak-feier-karte"><div class="ak-feier-pokal" aria-hidden="true">' + ico('pokal') + '</div>' +
+      '<span class="ak-feier-eyebrow">' + (e.stufe > 2000 ? 'Unaufhaltsam' : 'Starke Woche') + '</span>' +
+      '<h2>Hey ' + esc(vorname) + ', Glückwunsch!</h2><p>Du hast diese Woche schon</p>' +
+      '<div class="ak-feier-betrag" data-ziel="' + Number(e.betrag) + '">' + euro(0) + '</div><p>verdient.</p>' +
+      '<div class="ak-feier-details"><span><b>' + e.leads + '</b> qualifizierte Leads</span><span>× 83,30 € brutto</span></div>' +
+      '<button class="btn ak-feier-knopf" type="button">Weiter so 🔥</button><small>70 € netto je qualifiziertem Lead zzgl. 19 % MwSt., Woche ab Montag</small></div>';
+    document.body.appendChild(h);
+    konfetti(h); fanfare();
+    var el = h.querySelector('.ak-feier-betrag'), ziel = Number(e.betrag), t0 = performance.now();
+    (function zaehlen(t) { var f = Math.min(1, (t - t0) / 1600), w = 1 - Math.pow(1 - f, 3); el.textContent = euro(ziel * w); if (f < 1) requestAnimationFrame(zaehlen); })(t0);
+    var zu = function () {
+      h.classList.add('weg'); setTimeout(function () { h.remove(); }, 300); feierOffen = false;
+      e.gesehen_am = new Date().toISOString(); D.erfolgGesehen(e.id).catch(function () {});
+      setTimeout(erfolgPruefenAnzeigen, 600);
+    };
+    h.querySelector('button').addEventListener('click', zu);
+    h.querySelector('button').focus();
+  }
+  function erfolgPruefenAnzeigen() {
+    if (!S.profil || istAdmin() || popupOffen) return;
+    var offen = (S.erfolge || []).filter(function (e) { return e.nutzer_id === S.profil.id && !e.gesehen_am; })
+      .sort(function (a, b) { return b.betrag - a.betrag; });
+    if (offen.length) {
+      // nur den höchsten zeigen, die übrigen still als gesehen markieren
+      offen.slice(1).forEach(function (e) { e.gesehen_am = new Date().toISOString(); D.erfolgGesehen(e.id).catch(function () {}); });
+      erfolgZeigen(offen[0]);
+    }
+  }
+  async function erfolgeAbfragen() {
+    if (!S.profil || istAdmin()) return;
+    try { S.erfolge = await D.erfolge() || []; erfolgPruefenAnzeigen(); } catch (e) { /* still */ }
   }
 
   /* ---------- Als App installieren ---------- */
@@ -734,7 +819,7 @@
         (S.meinF[weiter.id] ? 'Weiter mit' : 'Als Nächstes') + ' · ' + esc(STUFEN.filter(function (s) { return s.id === weiter.stufe; })[0].name) +
         '</small><strong>' + esc(weiter.titel) + '</strong></div>' +
         '<a class="btn btn-primary" href="#/lektion/' + esc(weiter.id) + '">' + (S.meinF[weiter.id] ? 'Fortsetzen' : 'Starten') + '</a></div>' : '') +
-      '</section>' + appKarte('start') +
+      '</section>' + appKarte('start') + partnerPushKarte('start') +
 
       '<div class="ak-raster"><div class="ak-spalte">' +
       '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Dein Ausbildungsstand</h2><a href="#/lektionen">Alle Lektionen</a></div>' +
@@ -920,7 +1005,7 @@
       pwFeld('passwort', 'Neues Passwort', 'autocomplete="new-password" required') +
       pwFeld('passwort2', 'Wiederholen', 'autocomplete="new-password" required') +
       '</div><div class="form-msg err" role="alert"></div><div><button class="btn btn-ghost" type="submit">Passwort ändern</button></div></form></section>' +
-      '</div><div class="ak-spalte">' + appKarte('profil') + leadKarte() + '<section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
+      '</div><div class="ak-spalte">' + appKarte('profil') + leadKarte() + partnerPushKarte('profil') + '<section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
       '<div><dt>E-Mail</dt><dd>' + esc(p.email) + '</dd></div>' +
       '<div><dt>Rolle</dt><dd>' + (p.rolle === 'admin' ? 'Admin' : 'Vertriebspartner') + '</dd></div>' +
       '<div><dt>Dabei seit</dt><dd>' + datum(p.erstellt_am) + '</dd></div></dl>' +
@@ -1227,7 +1312,7 @@
   }
 
   function vMeldungen() {
-    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr', abrechnung: 'text' };
+    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr', abrechnung: 'text', erfolg: 'pokal' };
     var kannDesktop = window.Notification && Notification.permission === 'default';
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Meldungen</h1>' +
       '<p>Neue Registrierungen und abgeschlossene Videos. Per E-Mail kommen sie, sobald der Mail-Versand eingerichtet ist (siehe Anleitung).</p></div>' +
@@ -2239,6 +2324,7 @@
     }
     fokus();
     setTimeout(popupZeigen, 400);
+    setTimeout(erfolgPruefenAnzeigen, 900);
   }
 
   var ersterAufruf = true;
@@ -2256,6 +2342,7 @@
     abfrage = setInterval(function () { meldungenAbfragen(); mitteilungenAbfragen(); }, 60000);
     clearInterval(anmeldungAbschliessen.lead);
     if (istAdmin()) anmeldungAbschliessen.lead = setInterval(leadsAbfragen, 20000);
+    else anmeldungAbschliessen.lead = setInterval(erfolgeAbfragen, 60000);
   }
 
   /* =======================================================================
@@ -2530,6 +2617,11 @@
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
     'ton-test': function () { kaching(); },
+    'push-test-lokal': async function () {
+      var reg = await navigator.serviceWorker.getRegistration('./akademie');
+      if (reg) reg.showNotification('🏆 Glückwunsch, ' + (S.profil.vorname || '') + '!', { body: 'So sieht eine Benachrichtigung der Akademie aus.', icon: 'assets/img/akademie-app-192.png' });
+    },
+    'demo-erfolg': async function () { await D.demoErfolg(); erfolgeAbfragen(); },
     'demo-lead': async function () { await D.demoLead(); leadsAbfragen(); },
     'push-an': async function () {
       var erlaubt = await Notification.requestPermission();

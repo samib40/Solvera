@@ -200,6 +200,15 @@ Meldungs-Zähler) und schickt Web-Push an Geräte von Admins. In der offenen Aka
 Einschalten unter Profil → „Glückwunsch bei jedem Lead“; auf dem iPhone nur in der
 installierten App (iOS 16.4+). Test: Modus `push_test`.
 
+### Erfolgs-Benachrichtigung (Wochenverdienst ab 2.000 €)
+
+`supabase/erweiterung-erfolge.sql` (Tabelle `erfolge`, Funktion `erfolg_gesehen`). Der stündliche
+Abgleich zählt je Partner die qualifizierten Leads (Status „Qualifiziert“, Erstelldatum ab Montag
+der laufenden Woche) × 70 € netto × 1,19 = 83,30 € brutto. Ab 2.000 € und danach alle 500 €
+einmal: Eintrag in `erfolge`, Push an die Geräte des Partners, Meldung + Push an die Admins.
+In der App erscheint beim Öffnen eine Feier-Ansicht (Konfetti, Fanfare, hochzählender Betrag).
+Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis auf der Übersicht.
+
 ### Zusatzrechte für Partner (Team, Routen)
 
 `supabase/erweiterung-rechte.sql` einmal ausführen. Danach kann beim Partner (Admin → Partner →
