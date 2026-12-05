@@ -31,3 +31,12 @@ returns void language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.erfolg_gesehen(bigint) from public, anon;
 grant execute on function public.erfolg_gesehen(bigint) to authenticated;
+
+-- Aufschlüsselung (eigene Leads, Team-Leads, Sätze)
+alter table public.erfolge add column if not exists details jsonb not null default '{}'::jsonb;
+
+-- Abweichende Vergütung: Moenis Manai 100 € je eigenem + 14 € je Team-Lead (netto)
+insert into public.einstellungen (schluessel, wert)
+select 'provision', jsonb_build_object(id::text, jsonb_build_object('netto', 100, 'team_netto', 14))
+from public.profile where lower(email) = 'manai@solvera-sales.de'
+on conflict (schluessel) do update set wert = public.einstellungen.wert || excluded.wert;

@@ -534,21 +534,32 @@ async function erfolgePruefen(leads: any[], zuordnung: Map<string, string>, prof
   }
   const alleProfile = await db('profile?select=id,rolle');
   const admins = new Set(alleProfile.filter((p: any) => p.rolle === 'admin').map((p: any) => p.id));
+  // Abweichende Vergütung einzelner Partner: einstellungen.provision = { "<nutzer_id>": { "netto": 100, "team_netto": 14 } }
+  const sonder: Record<string, { netto?: number; team_netto?: number }> =
+    (await db('einstellungen?select=wert&schluessel=eq.provision'))?.[0]?.wert || {};
+  const gesamt = [...proId.values()].reduce((a, b) => a + b, 0);
   const neu: any[] = [];
-  for (const [id, n] of proId) {
-    const brutto = Math.round(n * PROVISION_NETTO * (1 + MWST) * 100) / 100;
+  const ids = new Set<string>([...proId.keys(), ...Object.keys(sonder).filter((k) => sonder[k]?.team_netto)]);
+  for (const id of ids) {
+    const n = proId.get(id) || 0;
+    const v = sonder[id] || {};
+    const nettoLead = Number(v.netto) || PROVISION_NETTO, nettoTeam = Number(v.team_netto) || 0;
+    const team = nettoTeam ? gesamt - n : 0;
+    const brutto = Math.round((n * nettoLead + team * nettoTeam) * (1 + MWST) * 100) / 100;
     if (brutto < ERFOLG_AB) continue;
     const stufe = ERFOLG_AB + Math.floor((brutto - ERFOLG_AB) / ERFOLG_SCHRITT) * ERFOLG_SCHRITT;
     if (!(await einmalig(`erfolg-${id}-${woche}-${stufe}`))) continue;
     const p = profile.find((x: any) => x.id === id) || {};
     const vorname = p.vorname || 'du', voll = `${p.vorname || ''} ${p.nachname || ''}`.trim() || 'Ein Partner';
-    await db('erfolge', { methode: 'POST', prefer: 'resolution=ignore-duplicates', daten: { nutzer_id: id, woche, stufe, betrag: brutto, leads: n } });
+    await db('erfolge', { methode: 'POST', prefer: 'resolution=ignore-duplicates', daten: { nutzer_id: id, woche, stufe, betrag: brutto, leads: n,
+      details: { netto_lead: nettoLead, team_leads: team, netto_team: nettoTeam } } });
+    const womit = team ? `${n} eigenen und ${team} qualifizierten Leads aus deinem Team` : `${n} qualifizierten Leads`;
     const titel = stufe === ERFOLG_AB ? `🏆 Glückwunsch, ${vorname}!` : `🔥 Wahnsinn, ${vorname}!`;
     const text = stufe === ERFOLG_AB
-      ? `Hey ${vorname}, Glückwunsch! Du hast diese Woche schon ${euro(brutto)} verdient – mit ${n} qualifizierten Leads. Weiter so!`
-      : `Hey ${vorname}, du hast diese Woche schon ${euro(brutto)} verdient – ${n} qualifizierte Leads. Du bist nicht zu stoppen!`;
+      ? `Hey ${vorname}, Glückwunsch! Du hast diese Woche schon ${euro(brutto)} verdient – mit ${womit}. Weiter so!`
+      : `Hey ${vorname}, du hast diese Woche schon ${euro(brutto)} verdient – mit ${womit}. Du bist nicht zu stoppen!`;
     await pushen(titel, text, (a) => a.nutzer_id === id).catch(() => 0);
-    const adminText = `${voll} hat diese Woche schon ${euro(brutto)} brutto verdient (${n} qualifizierte Leads).`;
+    const adminText = `${voll} hat diese Woche schon ${euro(brutto)} brutto verdient (${n} qualifizierte Leads${team ? ` + ${team} aus dem Team` : ''}).`;
     await db('meldungen', { methode: 'POST', daten: { art: 'erfolg', nutzer_id: id, text: '🏆 ' + adminText } });
     await pushen('🏆 Starke Woche', adminText, (a) => admins.has(a.nutzer_id) && a.nutzer_id !== id).catch(() => 0);
     neu.push({ name: voll, betrag: brutto, leads: n, stufe });
