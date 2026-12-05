@@ -189,6 +189,19 @@ live aus dem CRM geladen (Edge Function, Modus `callcenter`, nur für Admins).
 
 Der **CRM-Abgleich läuft stündlich** (Minute 7, `supabase/crm-zeitplan.sql`).
 
+### Provisionsabrechnungen
+
+Einmalig `supabase/erweiterung-abrechnungen.sql` im SQL Editor ausführen. Danach:
+
+* **Admin → Abrechnungen:** Partner wählen, Monat, optional Betrag/Titel/Notiz, Datei
+  (PDF, Bild, Excel, max. 25 MB) hochladen. Liste mit Filter je Partner und Status
+  „geöffnet / noch nicht geöffnet“, Löschen möglich.
+* **Partner → Abrechnungen:** nur die eigenen, mit Öffnen und Herunterladen; neue sind
+  im Menü mit Zahl markiert und erscheinen als Hinweis auf der Übersicht.
+* Beim ersten Öffnen durch den Partner kommt eine Meldung (Art `abrechnung`).
+* Dateien liegen im privaten Bucket `abrechnungen` unter `<nutzer_id>/…`; Zugriff nur
+  Admin oder der Partner selbst (Storage-Policy), Abruf über 5-Minuten-Links.
+
 ### Routen (Gebietsplanung, alle 10 Minuten)
 
 Ein zweiter Zeitplan (`crm-routen`, alle 10 Minuten) ruft die Edge Function im Modus

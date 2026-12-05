@@ -235,6 +235,8 @@
       }
       S.crmFehlt = false;
     } catch (err) { S.crmZahlen = []; S.crmFehlt = true; }
+    try { S.abrechnungen = await D.abrechnungen() || []; S.abrFehlt = false; }
+    catch (err) { S.abrechnungen = []; S.abrFehlt = true; }
     S.geladen = true;
   }
 
@@ -268,6 +270,7 @@
     if (!S.profil || S.profil.status !== 'aktiv') { nav.hidden = true; nav.innerHTML = ''; return; }
     var p = pfad(); var h = p[0] || '';
     var neu = anzahlNeu(), meld = ungeleseneMeldungen();
+    var abrNeu = !istAdmin() && S.abrechnungen ? S.abrechnungen.filter(function (a) { return !a.gesehen_am; }).length : 0;
     var mOffen = S.mitteilungen && !istAdmin() ? S.mitteilungen.filter(function (m) { return fuerMich(m) && !meineGelesen(m.id); }).length : 0;
     var P = {
       start: ['', 'home', 'Übersicht', h === ''],
@@ -277,6 +280,8 @@
       route: ['route', 'karte', 'Meine Route', h === 'route'],
       mitteilungenPartner: ['mitteilungen', 'brief', 'Mitteilungen' + (mOffen ? ' <span class="ak-zahl">' + mOffen + '</span>' : ''), h === 'mitteilungen'],
       profil: ['profil', 'nutzer', 'Profil', h === 'profil'],
+      abrechnungen: ['abrechnungen', 'text', 'Abrechnungen' + (abrNeu ? ' <span class="ak-zahl">' + abrNeu + '</span>' : ''), h === 'abrechnungen'],
+      abrechnungenAdmin: ['admin/abrechnungen', 'text', 'Abrechnungen', h === 'admin' && p[1] === 'abrechnungen'],
       partner: ['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner')],
       team: ['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')],
       callcenter: ['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter'],
@@ -288,8 +293,8 @@
     };
     /* Reihenfolge: Admin nach Wunsch der Vertriebsleitung, Partner wie gehabt */
     var reihe = istAdmin()
-      ? ['start', 'team', 'partner', 'routen', 'callcenter', 'lektionen', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
-      : ['start', 'dashboard', 'lektionen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil'];
+      ? ['start', 'team', 'partner', 'routen', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
+      : ['start', 'dashboard', 'lektionen', 'abrechnungen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil'];
     var punkte = reihe.map(function (k) { return P[k]; });
     nav.innerHTML = punkte.map(function (x) {
       return '<a href="#/' + x[0] + '" class="' + (x[3] ? 'is-active ' : '') + (x[4] || '') + '"' +
@@ -467,6 +472,88 @@
   /* =======================================================================
      ANSICHTEN – Partner
      ======================================================================= */
+  /* ---------- Provisionsabrechnungen ---------- */
+  function abrMonat(z) {
+    if (!/^\d{4}-\d{2}$/.test(z || '')) return z || '';
+    return new Date(z + '-15T12:00:00').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+  }
+  function abrTitel(a) { return a.titel || (a.zeitraum ? 'Provision ' + abrMonat(a.zeitraum) : a.datei_name); }
+  function abrEuro(b) { return b == null || b === '' ? '' : Number(b).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); }
+  function abrGroesse(n) { return !n ? '' : n > 1048576 ? (n / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function abrFehlt() {
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Abrechnungen</span><h1>Provisionsabrechnungen</h1></div></div>' +
+      '<div class="ak-hinweis">' + (istAdmin() ? 'Die Datenbank-Erweiterung <code>supabase/erweiterung-abrechnungen.sql</code> ist noch nicht eingespielt. Einmal im SQL Editor ausführen, dann funktioniert dieser Bereich.' : 'Dieser Bereich wird gerade eingerichtet.') + '</div>');
+  }
+  function abrKnoepfe(a) {
+    return '<button class="btn btn-ghost btn-sm" type="button" data-aktion="abr-oeffnen" data-id="' + esc(a.id) + '">' + ico('text') + 'Öffnen</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="abr-laden" data-id="' + esc(a.id) + '">' + ico('laden') + 'Herunterladen</button>';
+  }
+
+  function vAbrechnungen() {
+    if (S.abrFehlt) return abrFehlt();
+    var l = S.abrechnungen || [];
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Deine Unterlagen</span><h1>Provisionsabrechnungen</h1>' +
+      '<p>Hier findest du alle deine Abrechnungen. Nur du und die Vertriebsleitung können sie sehen.</p></div></div>' +
+      (l.length ? '<div class="ak-abr-liste">' + l.map(function (a) {
+        return '<article class="ak-karte ak-abr' + (a.gesehen_am ? '' : ' neu') + '"><span class="ak-symbol gold">' + ico('text') + '</span>' +
+          '<div class="txt"><h2>' + esc(abrTitel(a)) + (a.gesehen_am ? '' : ' <span class="ak-tag woche">neu</span>') + '</h2>' +
+          '<p class="meta">' + [a.zeitraum ? abrMonat(a.zeitraum) : '', 'bereitgestellt am ' + datum(a.erstellt_am), abrGroesse(a.groesse)].filter(Boolean).join(' · ') + '</p>' +
+          (a.notiz ? '<p class="ak-abr-notiz">' + esc(a.notiz) + '</p>' : '') + '</div>' +
+          (a.betrag != null ? '<div class="ak-abr-betrag">' + abrEuro(a.betrag) + '</div>' : '') +
+          '<div class="ak-knoepfe">' + abrKnoepfe(a) + '</div></article>';
+      }).join('') + '</div>' : '<p class="ak-leer">Noch keine Abrechnungen vorhanden. Sobald eine bereitsteht, siehst du sie hier.</p>'));
+  }
+
+  var ABR = { filter: '' };
+  function vAbrechnungenAdmin() {
+    if (S.abrFehlt) return abrFehlt();
+    var partner = S.profile.filter(function (p) { return p.rolle !== 'admin' && p.status === 'aktiv'; })
+      .sort(function (a, b) { return name(a).localeCompare(name(b)); });
+    var nameVon = function (id) { var p = S.profile.filter(function (x) { return x.id === id; })[0]; return p ? name(p) : 'Unbekannt'; };
+    var vormonat = (function () { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
+    var liste = (S.abrechnungen || []).filter(function (a) { return !ABR.filter || a.nutzer_id === ABR.filter; });
+    var offen = (S.abrechnungen || []).filter(function (a) { return !a.gesehen_am; }).length;
+
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Provisionsabrechnungen</h1>' +
+      '<p>Abrechnung hochladen – der Partner sieht sie sofort in seiner Akademie unter „Abrechnungen“, kein E-Mail-Versand nötig. Sie sehen, wer sie schon geöffnet hat.</p></div></div>' +
+      '<div class="ak-raster"><section class="ak-karte"><h2>Neue Abrechnung</h2>' +
+      '<form class="ak-formular mt-16" data-form="abrechnung" novalidate>' +
+      '<div class="field"><label for="abr-partner">Partner</label><select class="select" id="abr-partner" name="nutzer_id" required><option value="">Bitte wählen …</option>' +
+      partner.map(function (p) { return '<option value="' + esc(p.id) + '"' + (ABR.filter === p.id ? ' selected' : '') + '>' + esc(name(p)) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="ak-zwei">' + feld('zeitraum', 'Monat', 'month', 'value="' + vormonat + '"') + feld('betrag', 'Betrag in € (optional)', 'text', 'inputmode="decimal" placeholder="z. B. 2.450,00"') + '</div>' +
+      feld('titel', 'Titel (optional)', 'text', 'placeholder="Standard: Provision ' + esc(abrMonat(vormonat)) + '"') +
+      '<div class="field"><label for="abr-notiz">Notiz für den Partner (optional)</label><textarea class="textarea" id="abr-notiz" name="notiz" rows="2"></textarea></div>' +
+      '<div class="field"><label for="abr-datei">Datei (PDF, Bild oder Excel, max. 25 MB)</label><input class="input" id="abr-datei" name="datei" type="file" accept="application/pdf,image/*,.xlsx,.xls" required></div>' +
+      '<div class="form-msg err" role="alert"></div><div><button class="btn btn-primary" type="submit">' + ico('plus') + 'Hochladen und bereitstellen</button></div></form></section>' +
+
+      '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Bereitgestellt</h2>' +
+      '<select class="select ak-abr-filter" data-abr-filter aria-label="Partner filtern"><option value="">Alle Partner</option>' +
+      partner.map(function (p) { return '<option value="' + esc(p.id) + '"' + (ABR.filter === p.id ? ' selected' : '') + '>' + esc(name(p)) + '</option>'; }).join('') + '</select></div>' +
+      '<p class="tiny">' + (S.abrechnungen || []).length + ' Abrechnungen · ' + offen + ' noch nicht geöffnet</p>' +
+      (liste.length ? '<ul class="ak-abr-admin">' + liste.map(function (a) {
+        return '<li><div><strong>' + esc(nameVon(a.nutzer_id)) + '</strong> · ' + esc(abrTitel(a)) + (a.betrag != null ? ' · ' + abrEuro(a.betrag) : '') +
+          '<small>' + esc(a.datei_name) + ' · hochgeladen ' + datum(a.erstellt_am, true) + '</small></div>' +
+          '<span class="ak-tag ' + (a.gesehen_am ? 'ok' : '') + '">' + (a.gesehen_am ? 'geöffnet ' + relativ(a.gesehen_am) : 'noch nicht geöffnet') + '</span>' +
+          '<div class="ak-knoepfe"><button class="btn btn-ghost btn-sm" type="button" data-aktion="abr-oeffnen" data-id="' + esc(a.id) + '">Öffnen</button>' +
+          '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="abr-loeschen" data-id="' + esc(a.id) + '">Löschen</button></div></li>';
+      }).join('') + '</ul>' : '<p class="ak-leer mt-16">Noch keine Abrechnungen hochgeladen.</p>') + '</section></div>');
+  }
+  function abrSuchen(id) { return (S.abrechnungen || []).filter(function (a) { return String(a.id) === String(id); })[0]; }
+  async function abrAufrufen(id, herunterladen) {
+    var a = abrSuchen(id); if (!a) return;
+    // Fenster sofort öffnen (sonst blockiert Safari das Popup nach dem Warten)
+    var w = herunterladen ? null : window.open('about:blank', '_blank');
+    try {
+      var url = await D.abrechnungAdresse(a, herunterladen);
+      if (w) w.location.href = url; else location.href = url;
+      if (!istAdmin() && !a.gesehen_am) {
+        a.gesehen_am = new Date().toISOString();
+        D.abrechnungGesehen(a.id).catch(function () {});
+        navZeichnen(); if ((pfad()[0] || '') === 'abrechnungen') { var y = window.scrollY; vAbrechnungen(); window.scrollTo(0, y); }
+      }
+    } catch (err) { if (w) w.close(); fehlerZeigen(err); }
+  }
+
   /* ---------- Leitstand: Startseite für Admins ---------- */
   var LS = { punkte: null, laedt: false };
   var WICHTIG = ['fahrzeit', 'feierabend', 'erinnerung'];
@@ -533,7 +620,11 @@
     var stunde = new Date().getHours();
     var gruss = stunde < 11 ? 'Guten Morgen' : stunde < 18 ? 'Hallo' : 'Guten Abend';
 
+    var abrNeu = (S.abrechnungen || []).filter(function (a) { return !a.gesehen_am; });
     setzen(
+      (abrNeu.length ? '<a class="ak-abr-hinweis" href="#/abrechnungen"><span class="ak-symbol gold">' + ico('text') + '</span><span><strong>' +
+        (abrNeu.length === 1 ? 'Neue Provisionsabrechnung' : abrNeu.length + ' neue Provisionsabrechnungen') + '</strong><small>' +
+        esc(abrTitel(abrNeu[0])) + ' – jetzt ansehen</small></span>' + ico('rechts') + '</a>' : '') +
       '<section class="ak-hallo"><span class="eyebrow">Solvera Akademie</span>' +
       '<h1>' + gruss + ', ' + esc(S.profil.vorname || name(S.profil)) + '</h1>' +
       '<p>' + (g.fertig === 0 ? 'Schön, dass du dabei bist. Starte mit der ersten Lektion – sie dauert nur wenige Minuten.'
@@ -1033,7 +1124,7 @@
   }
 
   function vMeldungen() {
-    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr' };
+    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr', abrechnung: 'text' };
     var kannDesktop = window.Notification && Notification.permission === 'default';
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Meldungen</h1>' +
       '<p>Neue Registrierungen und abgeschlossene Videos. Per E-Mail kommen sie, sobald der Mail-Versand eingerichtet ist (siehe Anleitung).</p></div>' +
@@ -2023,6 +2114,7 @@
       case 'dashboard': vDashboard(); break;
       case 'mitteilungen': vPartnerMitteilungen(); break;
       case 'route': vRouten(); break;
+      case 'abrechnungen': vAbrechnungen(); break;
       case 'admin':
         if (!p[1]) vAdmin();
         else if (p[1] === 'partner') vPartner(p[2]);
@@ -2037,6 +2129,7 @@
         else if (p[1] === 'crm') vCrm();
         else if (p[1] === 'callcenter') vCallcenter();
         else if (p[1] === 'routen') vRouten();
+        else if (p[1] === 'abrechnungen') vAbrechnungenAdmin();
         else vNichtGefunden();
         break;
       default: vNichtGefunden();
@@ -2084,6 +2177,23 @@
   function emailOk(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e); }
 
   var FORMULARE = {
+    abrechnung: async function (form, w) {
+      var datei = form.elements.datei.files && form.elements.datei.files[0];
+      if (!w.nutzer_id) return formFehler(form, 'Bitte einen Partner wählen.');
+      if (!datei) return formFehler(form, 'Bitte eine Datei auswählen.');
+      if (datei.size > 25 * 1048576) return formFehler(form, 'Die Datei ist größer als 25 MB.');
+      var betrag = null;
+      if (w.betrag) {
+        betrag = Number(w.betrag.replace(/[€\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+        if (isNaN(betrag)) return formFehler(form, 'Der Betrag ist keine Zahl.');
+      }
+      var r = await D.abrechnungHochladen(w.nutzer_id, datei, { zeitraum: w.zeitraum || '', titel: w.titel || (w.zeitraum ? 'Provision ' + abrMonat(w.zeitraum) : ''), notiz: w.notiz || '', betrag: betrag });
+      S.abrechnungen = [(r && r[0]) || {}].concat(S.abrechnungen || []);
+      ABR.filter = w.nutzer_id;
+      var p = S.profile.filter(function (x) { return x.id === w.nutzer_id; })[0];
+      toast('Abrechnung für ' + (p ? name(p) : 'den Partner') + ' bereitgestellt.');
+      vAbrechnungenAdmin();
+    },
     anmelden: async function (form, w) {
       if (!pflicht(form, ['email', 'passwort'])) return formFehler(form, 'Bitte E-Mail-Adresse und Passwort eingeben.');
       await D.anmelden(w.email, w.passwort);
@@ -2314,6 +2424,15 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'abr-oeffnen': function (el) { return abrAufrufen(el.getAttribute('data-id'), false); },
+    'abr-laden': function (el) { return abrAufrufen(el.getAttribute('data-id'), true); },
+    'abr-loeschen': async function (el) {
+      var a = abrSuchen(el.getAttribute('data-id')); if (!a) return;
+      if (!confirm('Abrechnung „' + abrTitel(a) + '“ löschen? Der Partner sieht sie dann nicht mehr.')) return;
+      await D.abrechnungLoeschen(a);
+      S.abrechnungen = S.abrechnungen.filter(function (x) { return x.id !== a.id; });
+      toast('Abrechnung gelöscht.'); vAbrechnungenAdmin();
+    },
     'meldung-erledigt': async function (el) {
       var id = el.getAttribute('data-id');
       await D.meldungGelesen(id);
@@ -2401,6 +2520,7 @@
     if (e.target.id === 'video_datei') videoHochladen(e.target);
     if (e.target.hasAttribute('data-team-sort')) { team.sort = e.target.value; vTeam(); }
     if (e.target.hasAttribute('data-rt-person')) { RT.person = e.target.value; vRouten(); }
+    if (e.target.hasAttribute('data-abr-filter')) { ABR.filter = e.target.value; vAbrechnungenAdmin(); }
     if (e.target.hasAttribute('data-cc-feld')) {
       var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};
       ccDaten[ccFeld] = ccWert;

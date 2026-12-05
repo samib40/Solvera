@@ -713,3 +713,26 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-ls-team li:last-child { border-bottom: 0; }
 .ak-ls-team small { display: block; font-size: .8rem; color: var(--txt-3); margin-top: 2px; }
 @media (max-width: 640px) { .ak-ls-meldung { flex-wrap: wrap; } .ak-ls-meldung .txt { flex: 1 1 calc(100% - 48px); } .ak-ls-meldung .btn { margin-left: 48px; } }
+
+/* Provisionsabrechnungen */
+.ak-abr-hinweis { display: flex; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 18px; border-radius: var(--radius); border: 1px solid var(--brass-line); background: var(--brass-soft); color: var(--txt); text-decoration: none; }
+.ak-abr-hinweis > span:nth-child(2) { flex: 1; }
+.ak-abr-hinweis small { display: block; color: var(--txt-2); font-size: .86rem; }
+.ak-abr-hinweis > svg { width: 18px; height: 18px; flex: none; }
+.ak-abr-liste { display: grid; gap: 14px; }
+.ak-abr { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ak-abr.neu { border-color: var(--brass-line); }
+.ak-abr .txt { flex: 1 1 260px; min-width: 0; }
+.ak-abr h2 { font-size: 1.08rem; }
+.ak-abr .meta { font-size: .86rem; color: var(--txt-3); margin-top: 2px; }
+.ak-abr-notiz { font-size: .92rem; margin-top: 6px; color: var(--txt-2); }
+.ak-abr-betrag { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ak-zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ak-abr-filter { max-width: 220px; padding-top: 6px; padding-bottom: 6px; }
+.ak-abr-admin { display: grid; margin-top: 8px; }
+.ak-abr-admin li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ak-abr-admin li:last-child { border-bottom: 0; }
+.ak-abr-admin li > div:first-child { flex: 1 1 240px; min-width: 0; }
+.ak-abr-admin small { display: block; font-size: .8rem; color: var(--txt-3); margin-top: 2px; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .ak-zwei { grid-template-columns: 1fr; } }
+.ak-abr .ak-knoepfe, .ak-abr-admin .ak-knoepfe { margin-top: 0; }

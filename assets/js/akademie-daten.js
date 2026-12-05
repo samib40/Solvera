@@ -48,6 +48,11 @@
   }
 
   /* Ablageort eines hochgeladenen Videos: Monat/Zufall-dateiname.mp4 */
+  function dateiName(datei) {
+    var teile = String(datei.name || 'abrechnung.pdf').toLowerCase().split('.');
+    var endung = teile.length > 1 ? teile.pop().replace(/[^a-z0-9]/g, '') : 'pdf';
+    return (teile.join('-').normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'abrechnung') + '.' + (endung || 'pdf');
+  }
   function videoPfad(datei) {
     var teile = String(datei.name || 'video.mp4').toLowerCase().split('.');
     var endung = teile.length > 1 ? teile.pop().replace(/[^a-z0-9]/g, '') : 'mp4';
@@ -298,6 +303,31 @@
       },
       videoLoeschen: function (pfad) {
         return angemeldet('/storage/v1/object/videos/' + pfad, { methode: 'DELETE' });
+      },
+
+      /* ---- Provisionsabrechnungen (privater Bucket "abrechnungen", Ordner je Partner) ---- */
+      abrechnungen: function () { return db('abrechnungen?select=*&order=erstellt_am.desc'); },
+      abrechnungHochladen: async function (nutzerId, datei, felder) {
+        await frisch();
+        var pfad = nutzerId + '/' + new Date().toISOString().slice(0, 10) + '-' + uuid().slice(0, 6) + '-' + dateiName(datei);
+        var r = await fetch(BASIS + '/storage/v1/object/abrechnungen/' + pfad, { method: 'POST',
+          headers: { apikey: KEY, Authorization: 'Bearer ' + (sitzung && sitzung.access_token), 'Content-Type': datei.type || 'application/pdf', 'x-upsert': 'false' }, body: datei });
+        if (!r.ok) { var t = {}; try { t = await r.json(); } catch (e) { /* egal */ } throw Fehler(uebersetzen(t.message || t.error || ('Hochladen fehlgeschlagen (' + r.status + ')'))); }
+        try {
+          return await db('abrechnungen', { methode: 'POST', kopf: hinterlegen(), daten: Object.assign({ nutzer_id: nutzerId, datei_pfad: pfad, datei_name: datei.name || dateiName(datei), groesse: datei.size || null }, felder) });
+        } catch (e) { angemeldet('/storage/v1/object/abrechnungen/' + pfad, { methode: 'DELETE' }).catch(function () {}); throw e; }
+      },
+      /* Link gilt 5 Minuten */
+      abrechnungAdresse: async function (a, herunterladen) {
+        var d = await angemeldet('/storage/v1/object/sign/abrechnungen/' + a.datei_pfad, { methode: 'POST', daten: { expiresIn: 300 } });
+        var u = d.signedURL || d.signedUrl;
+        u = /^https?:/.test(u) ? u : BASIS + '/storage/v1' + u;
+        return herunterladen ? u + (u.indexOf('?') === -1 ? '?' : '&') + 'download=' + encodeURIComponent(a.datei_name || 'Abrechnung.pdf') : u;
+      },
+      abrechnungGesehen: function (id) { return db('rpc/abrechnung_gesehen', { methode: 'POST', daten: { abrechnung: id } }); },
+      abrechnungLoeschen: async function (a) {
+        await db('abrechnungen?id=eq.' + a.id, { methode: 'DELETE' });
+        await angemeldet('/storage/v1/object/abrechnungen/' + a.datei_pfad, { methode: 'DELETE' }).catch(function () {});
       },
 
       /* ---- Leistung: Tagesberichte und Bewertungen ---- */
@@ -883,6 +913,38 @@
       },
       videoLoeschen: function (pfad) {
         return videoDb('readwrite', function (st) { st.delete(pfad); }).catch(function () {});
+      },
+
+      /* Abrechnungen im Demo-Modus: Dateien im IndexedDB-Speicher dieses Browsers */
+      abrechnungen: async function () {
+        var k = ich(), s = laden(); s.abrechnungen = s.abrechnungen || [];
+        return kopie(s.abrechnungen.filter(function (a) { return k.rolle === 'admin' || (k.status === 'aktiv' && a.nutzer_id === k.id); }))
+          .sort(function (a, b) { return b.erstellt_am.localeCompare(a.erstellt_am); });
+      },
+      abrechnungHochladen: async function (nutzerId, datei, felder) {
+        mussAdmin(); var s = laden(); s.abrechnungen = s.abrechnungen || [];
+        var pfad = 'abrechnung/' + nutzerId + '/' + uuid().slice(0, 6) + '-' + dateiName(datei);
+        await videoDb('readwrite', function (st) { st.put(datei, pfad); });
+        var neu = Object.assign({ id: uuid(), nutzer_id: nutzerId, zeitraum: '', titel: '', betrag: null, notiz: '', datei_pfad: pfad,
+          datei_name: datei.name || dateiName(datei), groesse: datei.size || null, erstellt_am: jetzt(), gesehen_am: null }, felder);
+        s.abrechnungen.push(neu); sichern(); return [kopie(neu)];
+      },
+      abrechnungAdresse: async function (a) {
+        var blob = await videoDb('readonly', function (st) { return st.get(a.datei_pfad); });
+        if (!blob) throw Fehler('Die Datei ist in diesem Browser nicht mehr vorhanden (Demo).');
+        return URL.createObjectURL(blob);
+      },
+      abrechnungGesehen: async function (id) {
+        var k = ich(), s = laden();
+        (s.abrechnungen || []).forEach(function (a) {
+          if (a.id === id && a.nutzer_id === k.id && !a.gesehen_am) { a.gesehen_am = jetzt(); melden('abrechnung', k.id, null, name(k) + ' hat die Provisionsabrechnung ' + (a.titel || a.zeitraum || a.datei_name) + ' geöffnet.'); }
+        });
+        sichern();
+      },
+      abrechnungLoeschen: async function (a) {
+        mussAdmin(); var s = laden();
+        s.abrechnungen = (s.abrechnungen || []).filter(function (x) { return x.id !== a.id; }); sichern();
+        videoDb('readwrite', function (st) { st.delete(a.datei_pfad); }).catch(function () {});
       },
 
       /* Nur im Demo-Modus: alles auf die Beispieldaten zuruecksetzen */
