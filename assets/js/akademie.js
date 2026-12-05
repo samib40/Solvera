@@ -477,6 +477,26 @@
   /* =======================================================================
      ANSICHTEN – Partner
      ======================================================================= */
+  /* ---------- Als App installieren ---------- */
+  var installAufforderung = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installAufforderung = e; });
+  window.addEventListener('appinstalled', function () { installAufforderung = null; toast('Die Akademie ist jetzt als App installiert.'); });
+  function alsAppGeoeffnet() { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+  function istIos() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document); }
+  function appHinweisWeg() { try { return localStorage.getItem('solvera-ak-app-hinweis') === 'weg'; } catch (e) { return false; } }
+  /* ort: 'start' (ausblendbarer Hinweis) oder 'profil' (immer) */
+  function appKarte(ort) {
+    if (alsAppGeoeffnet() || (ort === 'start' && appHinweisWeg())) return '';
+    var anleitung = istIos()
+      ? '<ol class="ak-app-schritte"><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben)</li><li><b>„Zum Home-Bildschirm“</b> wählen</li><li>Oben rechts <b>„Hinzufügen“</b> tippen</li></ol>'
+      : installAufforderung ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="app-installieren">' + ico('plus') + 'App installieren</button>'
+      : '<ol class="ak-app-schritte"><li>Im Browser-Menü (⋮ oben rechts) <b>„App installieren“</b> bzw. <b>„Zum Startbildschirm hinzufügen“</b> wählen</li><li>Bestätigen – fertig</li></ol>';
+    return '<section class="ak-karte ak-app"><img src="assets/img/akademie-app-192.png" alt="" width="56" height="56"><div class="txt">' +
+      '<h2>Akademie als App</h2><p>Mit eigenem Symbol auf dem Home-Bildschirm, startet im Vollbild – ohne App Store.' +
+      (istIos() ? ' In der App einmal neu anmelden.' : '') + '</p>' + anleitung + '</div>' +
+      (ort === 'start' ? '<button class="ak-app-zu" type="button" data-aktion="app-hinweis-weg" aria-label="Hinweis ausblenden">×</button>' : '') + '</section>';
+  }
+
   /* ---------- Provisionsabrechnungen ---------- */
   function abrMonat(z) {
     if (!/^\d{4}-\d{2}$/.test(z || '')) return z || '';
@@ -594,7 +614,7 @@
 
     setzen('<section class="ak-hallo"><span class="eyebrow">Leitstand</span><h1>' + gruss + ', ' + esc(S.profil.vorname || name(S.profil)) + '</h1>' +
       '<p>' + (wichtig.length ? wichtig.length + ' wichtige Meldung' + (wichtig.length === 1 ? '' : 'en') + ' offen.' : 'Keine wichtigen Meldungen offen.') +
-      (zeilen.length ? ' Heute unterwegs: ' + zeilen.length + ' Mitarbeiter, ' + fmt(zeilen.reduce(function (a, t) { return a + t.anzahl; }, 0)) + ' Häuser.' : '') + '</p></section>' +
+      (zeilen.length ? ' Heute unterwegs: ' + zeilen.length + ' Mitarbeiter, ' + fmt(zeilen.reduce(function (a, t) { return a + t.anzahl; }, 0)) + ' Häuser.' : '') + '</p></section>' + appKarte('start') +
 
       '<div class="ak-raster"><section class="ak-karte"><div class="ak-karte-kopf"><h2>Wichtige Meldungen</h2>' +
       (sonstige ? '<a href="#/admin/meldungen">' + sonstige + ' weitere</a>' : '<a href="#/admin/meldungen">Alle Meldungen</a>') + '</div>' +
@@ -639,7 +659,7 @@
         (S.meinF[weiter.id] ? 'Weiter mit' : 'Als Nächstes') + ' · ' + esc(STUFEN.filter(function (s) { return s.id === weiter.stufe; })[0].name) +
         '</small><strong>' + esc(weiter.titel) + '</strong></div>' +
         '<a class="btn btn-primary" href="#/lektion/' + esc(weiter.id) + '">' + (S.meinF[weiter.id] ? 'Fortsetzen' : 'Starten') + '</a></div>' : '') +
-      '</section>' +
+      '</section>' + appKarte('start') +
 
       '<div class="ak-raster"><div class="ak-spalte">' +
       '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Dein Ausbildungsstand</h2><a href="#/lektionen">Alle Lektionen</a></div>' +
@@ -825,7 +845,7 @@
       pwFeld('passwort', 'Neues Passwort', 'autocomplete="new-password" required') +
       pwFeld('passwort2', 'Wiederholen', 'autocomplete="new-password" required') +
       '</div><div class="form-msg err" role="alert"></div><div><button class="btn btn-ghost" type="submit">Passwort ändern</button></div></form></section>' +
-      '</div><div class="ak-spalte"><section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
+      '</div><div class="ak-spalte">' + appKarte('profil') + '<section class="ak-karte"><h2>Konto</h2><dl class="ak-info-liste mt-16">' +
       '<div><dt>E-Mail</dt><dd>' + esc(p.email) + '</dd></div>' +
       '<div><dt>Rolle</dt><dd>' + (p.rolle === 'admin' ? 'Admin' : 'Vertriebspartner') + '</dd></div>' +
       '<div><dt>Dabei seit</dt><dd>' + datum(p.erstellt_am) + '</dd></div></dl>' +
@@ -2432,6 +2452,17 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'app-installieren': async function () {
+      if (!installAufforderung) return;
+      installAufforderung.prompt();
+      try { await installAufforderung.userChoice; } catch (e) { /* egal */ }
+      installAufforderung = null; zeigen();
+    },
+    'app-hinweis-weg': function (el) {
+      try { localStorage.setItem('solvera-ak-app-hinweis', 'weg'); } catch (e) { /* egal */ }
+      var k = el.closest('.ak-app'); if (k) k.remove();
+      toast('Ausgeblendet. Die Anleitung findest du jederzeit unter Profil.');
+    },
     'abr-oeffnen': function (el) { return abrAufrufen(el.getAttribute('data-id'), false); },
     'abr-laden': function (el) { return abrAufrufen(el.getAttribute('data-id'), true); },
     'abr-loeschen': async function (el) {
@@ -2565,6 +2596,9 @@
   /* =======================================================================
      Start
      ======================================================================= */
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('akademie-sw.js', { scope: './akademie' }).catch(function () { /* ohne Offline-Speicher weiter */ });
+  }
   (async function () {
     demoLeiste();
     try {

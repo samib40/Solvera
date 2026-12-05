@@ -738,3 +738,14 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-abr .ak-knoepfe, .ak-abr-admin .ak-knoepfe { margin-top: 0; }
 .ak-rechte { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: .86rem; font-weight: 700; color: var(--txt-2); padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; }
 .ak-rechte .ak-schalter { font-weight: 600; }
+
+/* Als App installieren */
+.ak-app { position: relative; display: flex; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
+.ak-app img { width: 56px; height: 56px; border-radius: 14px; flex: none; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.ak-app .txt { flex: 1; min-width: 0; padding-right: 24px; }
+.ak-app h2 { font-size: 1.05rem; }
+.ak-app p { font-size: .92rem; color: var(--txt-2); margin-top: 2px; }
+.ak-app .btn { margin-top: 10px; }
+.ak-app-schritte { margin: 10px 0 0 18px; font-size: .9rem; display: grid; gap: 4px; list-style: decimal; }
+.ak-app-zu { position: absolute; top: 10px; right: 12px; width: 32px; height: 32px; border: 0; background: none; font-size: 1.4rem; line-height: 1; color: var(--txt-3); cursor: pointer; border-radius: 8px; }
+.ak-app-zu:hover { background: var(--surface-2); color: var(--txt); }
