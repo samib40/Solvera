@@ -1,11 +1,9 @@
--- =========================================================================
 --  Solvera Akademie – Erweiterung: Provisionsabrechnungen
 --  -------------------------------------------------------------------------
 --  Einmal im SQL Editor ausführen (wiederholbar), NACH einrichtung.sql.
 --  Der Admin lädt je Partner eine Abrechnung (PDF/Bild) hoch. Nur dieser
 --  Partner und Admins können sie sehen. Dateien liegen im privaten Bucket
 --  "abrechnungen" unter <nutzer_id>/…, Abruf nur über kurzlebige Links.
--- =========================================================================
 
 create table if not exists public.abrechnungen (
   id           uuid primary key default gen_random_uuid(),
