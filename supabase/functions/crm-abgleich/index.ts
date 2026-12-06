@@ -23,6 +23,9 @@
 //    { "modus": "uebertragen", "tag": "JJJJ-MM-TT" }   an Verkauf übertragen? (Standard: morgen)
 //                             Termine der Berater mit Kundendaten (nur Admin,
 //                             live aus dem CRM, wird nicht gespeichert)
+//    { "modus": "gebiete_karte" }  Gebietsplanung: bestehende Gebiete mit Umriss + CRM-Mitarbeiter
+//    { "modus": "gebiete_anlegen", "gebiete": [{ name, polygon, start_date, user_ids, note }] }
+//                             freigegebene Vorschläge im CRM anlegen (nur Admin)
 //    { "tage": 90 }           Zeitraum, Standard 90 Tage
 //
 //  Erlaubt für: angemeldete Admins der Akademie (Authorization: Bearer <Token>)
@@ -659,6 +662,79 @@ async function routenAbgleichen(token: string) {
   return { gebiete: gebiete.length, gebieteGeaendert, neueGebiete, punkte, details, offen, feierabend };
 }
 
+// ---------- Gebietsplanung: bestehende Gebiete lesen, neue anlegen ----------
+async function alleGebiete(token: string): Promise<any[]> {
+  const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const alle: any[] = [];
+  for (let seite = 1; seite <= 20; seite++) {
+    const r = await fetch(`${CRM}/api/territories/?page=${seite}&page_size=500`, { headers: kopf });
+    if (!r.ok) throw new Error(`Gebietsplanung nicht lesbar (Status ${r.status}).`);
+    const j = await r.json();
+    const l = listeAus(j);
+    for (const g of l) if (!alle.some((x) => x.id === g.id)) alle.push(g);
+    const weiter = j?.next ?? j?.data?.next ?? j?.links?.next;
+    if (!weiter || !l.length) break;
+  }
+  return alle;
+}
+
+async function gebieteKarte(token: string) {
+  const gebiete = await alleGebiete(token);
+  const nutzer = new Map<string, string>();
+  for (const g of gebiete) for (const u of (g.assigned_users || [])) if (u?.id != null && u?.name) nutzer.set(String(u.id), String(u.name));
+  // Mitarbeiterliste des CRM, falls die Schnittstelle sie hergibt (sonst nur aus den Gebieten)
+  try {
+    const r = await fetch(`${CRM}/api/users/`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    if (r.ok) for (const u of listeAus(await r.json())) {
+      const n = u?.name || [u?.first_name, u?.last_name].filter(Boolean).join(' ');
+      if (u?.id != null && n && u?.is_active !== false) nutzer.set(String(u.id), String(n));
+    }
+  } catch { /* egal */ }
+  return {
+    gebiete: gebiete.map((g) => ({
+      id: g.id, name: String(g.name || ''), status: g.status || '', polygon: Array.isArray(g.polygon) ? g.polygon : [],
+      nutzer: (g.assigned_users || []).map((u: any) => u?.name).filter(Boolean),
+      haeuser: g.progress?.total ?? null, start: g.start_date || null,
+    })),
+    nutzer: [...nutzer.entries()].map(([id, name]) => ({ id: Number(id) || id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+async function gebieteAnlegen(token: string, liste: any) {
+  if (!Array.isArray(liste) || !liste.length) throw new Error('Keine Gebiete übergeben.');
+  if (liste.length > 60) throw new Error('Höchstens 60 Gebiete je Aufruf.');
+  const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+  const vorhanden = new Set((await alleGebiete(token)).map((g) => klein(String(g.name || ''))));
+  const ergebnis: any[] = [];
+  for (const g of liste) {
+    const name = String(g?.name || '').trim().slice(0, 120);
+    const polygon = Array.isArray(g?.polygon) ? g.polygon.filter((p: any) => Array.isArray(p) && p.length === 2 && isFinite(p[0]) && isFinite(p[1])) : [];
+    if (!name || polygon.length < 3) { ergebnis.push({ name, ok: false, meldung: 'Name oder Umriss fehlt.' }); continue; }
+    if (vorhanden.has(klein(name))) { ergebnis.push({ name, ok: false, meldung: 'Name gibt es im CRM schon – übersprungen.' }); continue; }
+    if (restSekunden() < 10) { ergebnis.push({ name, ok: false, meldung: 'Zeit abgelaufen – bitte erneut senden.' }); continue; }
+    const userIds = (Array.isArray(g.user_ids) ? g.user_ids : []).filter((x: any) => x != null && x !== '');
+    const r = await fetch(`${CRM}/api/territories/create/`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({
+        name, color: /^#[0-9a-f]{6}$/i.test(g.color || '') ? g.color : '#ab8223', agency_id: 1,
+        assigned_user_ids: userIds, start_date: /^\d{4}-\d{2}-\d{2}$/.test(g.start_date || '') ? g.start_date : berlinDatum(Date.now()),
+        end_date: null, status: 'aktiv', note: String(g.note || '').slice(0, 500), polygon,
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    const id = j?.id ?? j?.data?.id ?? null;
+    if (!r.ok) { ergebnis.push({ name, ok: false, meldung: j?.message || j?.detail || `Status ${r.status}` }); continue; }
+    if (id != null && userIds.length) {   // falls das CRM die Zuweisung beim Anlegen ignoriert
+      await fetch(`${CRM}/api/territories/${id}/assign/`, { method: 'POST', headers: kopf, body: JSON.stringify({ user_ids: userIds }) }).catch(() => null);
+    }
+    vorhanden.add(klein(name));
+    ergebnis.push({ name, ok: true, id });
+  }
+  const angelegt = ergebnis.filter((e) => e.ok).length;
+  if (angelegt) await db('meldungen', { methode: 'POST', daten: { art: 'info', text: `Gebietsplanung: ${angelegt} neue Gebiete im CRM angelegt.` } }).catch(() => null);
+  return { angelegt, ergebnis };
+}
+
 // ---------- Ablauf ----------
 Deno.serve(async (req) => {
   START = Date.now();
@@ -722,6 +798,17 @@ Deno.serve(async (req) => {
         }
       }
       return antwort({ ok: true, modus: 'gebiete', anzahl: gebiete.length, pro });
+    }
+
+    if (body.modus === 'gebiete_karte') {
+      // Gebietsplanung: alle bestehenden Gebiete mit Umriss (ohne Adressen) und
+      // die CRM-Mitarbeiter (id, Name) für die Zuweisung
+      return antwort({ ok: true, modus: 'gebiete_karte', ...(await gebieteKarte(token)) });
+    }
+
+    if (body.modus === 'gebiete_anlegen') {
+      // Vom Admin freigegebene Vorschläge im CRM anlegen (höchstens 60 je Aufruf)
+      return antwort({ ok: true, modus: 'gebiete_anlegen', ...(await gebieteAnlegen(token, body.gebiete)) });
     }
 
     const leads = await alleLeads(token, ab);

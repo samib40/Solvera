@@ -60,7 +60,8 @@ assets/
 └── img/                   Logo (PNG, freigestellt), Favicons und vier Teamfotos
 
 tools/
-└── vorschau-bauen.py      Erzeugt vorschau.html aus den Einzeldateien
+├── vorschau-bauen.py      Erzeugt vorschau.html aus den Einzeldateien
+└── gebietsplanung/        Berechnet die Gebietsvorschläge (OSM + Marktstammdatenregister)
 ```
 
 ---
@@ -209,23 +210,76 @@ einmal: Eintrag in `erfolge`, Push an die Geräte des Partners, Meldung + Push a
 In der App erscheint beim Öffnen eine Feier-Ansicht (Konfetti, Fanfare, hochzählender Betrag).
 Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis auf der Übersicht.
 
-### Gebietsplanung (geplant, noch nicht gebaut)
+### Gebietsplanung (Admin)
 
-Wunsch der Vertriebsleitung: Admin-Menüpunkt „Gebietsplanung“ mit Karte. Gebiete à ca. 300
-Wohneinheiten, Start südlich von Karlsruhe, dann Richtung Süden bis Baden-Baden, danach kreisend
-um Karlsruhe. Namen wie im CRM: „<Ort> 0.1“, „<Ort> 0.2“ … Wenig Mehrfamilienhäuser, gute
-Häuserdichte, wenig Photovoltaik, routengünstig. Erst als Vorschlag in der Akademie, nach OK im CRM
-anlegen. Verteilung: für alle gleich fair, täglich je Partner ein Gebiet, möglichst im selben Ort.
+Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete à ca. 300 Wohneinheiten
+(WE) vor, zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Im
+Horizon CRM wird erst etwas angelegt, wenn der Admin unten auf **„… Gebiete im CRM anlegen“**
+drückt und die Rückfrage bestätigt.
 
-Erkenntnisse zum Horizon-CRM (aus dem Web-Frontend, Datei TerritoryPlanningPage-*.js):
-* Gebiete: `GET /api/territories/` – Felder u. a. `id, name, polygon` ([[lat,lng],…]), `assigned_user_ids`,
-  `progress.by_status`, `houses_import_status`. Es gibt bereits ~244 Gebiete (auslassen).
-* Anlegen: `POST /api/territories/create/` mit `{name, color, agency_id: 1, assigned_user_ids: [], start_date,
-  end_date: null, status: "aktiv", note, polygon: [[lat,lng],…]}` – das CRM importiert die Adressen selbst.
-* Zuweisen: `POST /api/territories/{id}/assign/` mit `{user_ids: [...]}`; Ändern: `PATCH /api/territories/{id}/update/`.
-* Datenquellen: OpenStreetMap (Geofabrik-Auszug Regierungsbezirk Karlsruhe bzw. Overpass) für Gebäude/
-  Gebäudetyp, Marktstammdatenregister für PV je PLZ/Ort. Im Cloud-Container war OSM am 06.12.
-  nicht erreichbar (Verbindung abgebrochen) – Umgebung mit voller Netzwerkfreigabe nutzen.
+**Vorschläge** (`assets/data/gebietsplanung.json`, einmal berechnet mit `tools/gebietsplanung/`):
+
+* **Quellen:** OpenStreetMap (Geofabrik-Auszug Regierungsbezirk Karlsruhe; geladen über den
+  Geofabrik-Spiegel der GWDG, weil download.geofabrik.de im Cloud-Container gesperrt ist) und
+  Marktstammdatenregister (Gesamtdatenexport der Bundesnetzagentur).
+* **Wohneinheiten** je Gebäude geschätzt aus Gebäudetyp, Grundfläche und Stockwerken
+  (Haus = 1, große Grundfläche = 2, Mehrfamilienhaus nach Fläche × Stockwerke). Garagen,
+  Gewerbe und Nebengebäude ohne Adresse zählen nicht. Weiler und Aussiedlerhöfe (Siedlung
+  unter 40 WE) fallen weg.
+* **Zuschnitt:** je Ortsteil und zusammenhängender Siedlung, getrennt an Autobahnen,
+  Bundesstraßen, Bahnlinien und Flüssen, fortgesetzt entlang der Längsachse halbiert, bis jedes
+  Stück ca. 300 WE hat (kompakt, gut zu laufen).
+* **Note 0–100:** 30 % wenig Mehrfamilienhäuser, 25 % Häuserdichte (Häuser/ha), 25 % wenig
+  Photovoltaik (Dachanlagen bis 30 kWp je PLZ ÷ Ein- und Zweifamilienhäuser der PLZ), 20 % kurzer
+  Laufweg. **Nicht empfohlen** (grau, nicht im Plan): über 40 % der WE in Mehrfamilienhäusern,
+  unter 5 Häuser/ha oder Note unter 35.
+* **Reihenfolge:** zuerst der Korridor südlich von Karlsruhe bis Baden-Baden (Rheinstetten,
+  Ettlingen, Durmersheim, Malsch, … Sinzheim), danach Ringe à 5 km um Karlsruhe, im Ring im
+  Uhrzeigersinn ab Süden. Ein Ort bleibt immer zusammen.
+
+**Live in der Akademie** (beim Öffnen der Seite):
+
+* Die bestehenden CRM-Gebiete werden geladen (Edge Function, Modus `gebiete_karte`, nur
+  Umrisse und Namen, keine Adressen). Liegen ab 15 % der Häuser eines Vorschlags schon in
+  einem CRM-Gebiet, fällt er weg. CRM-Gebiete erscheinen dunkelgrau auf der Karte.
+* **Namen** wie im CRM: „Ettlingen 0.1“, „Ettlingen 0.2“ … – fortlaufend nach der höchsten
+  Nummer „<Ort> 0.N“, die es im CRM schon gibt.
+* **Tagesplan:** erster Tag, Zahl der Arbeitstage (Mo–Fr, optional Samstag) und Partner wählen.
+  Jeden Tag bekommt jeder Partner ein Gebiet; die Gebiete eines Tages kommen möglichst aus
+  demselben Ort und haben ähnliche Noten (Spalte „Spanne“). Das beste Gebiet des Tages geht an
+  den Partner mit der bisher niedrigsten Notensumme, so gleicht es sich über die Tage aus.
+  Feiertage werden nicht berücksichtigt.
+* **Freigabe:** legt die Gebiete des Tagesplans im CRM an (`POST /api/territories/create/`:
+  Name, Umriss, Startdatum = Plantag, Status aktiv, Notiz mit Partner und Note) und weist sie auf
+  Wunsch dem Partner zu (CRM-Mitarbeiter über den CRM-Namen des Partners). Namen, die es im CRM
+  schon gibt, werden übersprungen. Danach lädt die Seite neu – die angelegten Gebiete sind dann
+  CRM-Bestand, die nächsten Vorschläge rücken nach. Der freigegebene Plan wird unter
+  `einstellungen.gebietsplan` vermerkt, im Leitstand erscheint eine Meldung.
+
+**Einrichtung:** neue Fassung von `supabase/functions/crm-abgleich/index.ts` deployen
+(Modi `gebiete_karte` und `gebiete_anlegen`). Keine neue Tabelle nötig.
+
+**Vorschläge neu berechnen** (z. B. alle paar Monate), in einem leeren Arbeitsordner:
+
+```bash
+pip install osmium shapely numpy          # einmalig; dazu osmium-tool (apt)
+# OSM: Geofabrik-Auszug Regierungsbezirk Karlsruhe (oder Deutschland + Ausschnitt)
+curl -O https://download.geofabrik.de/europe/germany/baden-wuerttemberg/karlsruhe-regbez-latest.osm.pbf
+osmium tags-filter karlsruhe-regbez-latest.osm.pbf nwr/building nwr/landuse nwr/addr:housenumber n/place \
+  r/boundary=administrative r/boundary=postal_code w/highway=motorway,trunk,primary,motorway_link,trunk_link \
+  w/railway=rail w/waterway=river,canal nwr/generator:source=solar -o filt.osm.pbf
+python3 tools/gebietsplanung/osm_lesen.py filt.osm.pbf osm.pkl
+# Marktstammdatenregister: Gesamtdatenexport (ZIP, ca. 3 GB) von marktstammdatenregister.de/MaStR/Datendownload
+python3 tools/gebietsplanung/mastr_pv.py Gesamtdatenexport_JJJJMMTT_xx.zip pv.json
+python3 tools/gebietsplanung/planen.py osm.pkl pv.json assets/data/gebietsplanung.json
+```
+
+Danach in `akademie.js` `GP_VERSION` erhöhen. Stellschrauben stehen oben in `planen.py`
+(`ZIEL_WE`, `MFH_GRENZE`, Gewichte der Note) und in `akademie.js` (`GP_BELEGT_AB`).
+
+Hinweise: Die WE sind Schätzungen aus OSM, die genaue Hauszahl liefert das CRM nach dem Import.
+PV-Werte gibt es nur je PLZ (kleine Anlagen haben im Register keine Koordinaten). Kartendaten
+© OpenStreetMap-Mitwirkende (ODbL); Marktstammdatenregister © Bundesnetzagentur (dl-de/by-2-0).
 
 ### Zusatzrechte für Partner (Team, Routen)
 
