@@ -2278,7 +2278,8 @@
      Im CRM angelegt wird erst nach ausdrücklicher Freigabe.
      ======================================================================= */
   var GP_VERSION = '20261206d';
-  var GP_BELEGT_AB = 0.15;       // ab 15 % der Häuser schon in einem CRM-Gebiet → auslassen
+  var GP_BELEGT_AB = 0.15;
+  var GP_START_AB = '2027-01-04';  // Wunsch der Vertriebsleitung: Gebiete werden erst ab Mo. 04.01.2027 vergeben       // ab 15 % der Häuser schon in einem CRM-Gebiet → auslassen
   var GP = { daten: null, crm: null, gespeichert: null, laedt: false, fehler: '', karte: null, plan: [], summe: {},
              start: null, tage: 10, samstag: false, aus: {}, zuweisen: true, sendet: false, ergebnis: null,
              ansicht: 'plan', alle: false, gewaehlt: null };
@@ -2395,6 +2396,7 @@
   function gpFest() { var g = GP.gespeichert; return g && g.version === 2 && Array.isArray(g.tage) ? g : null; }
   function gpStandardStart() {
     var ab = tagPlus(heuteIso(), 1), fest = gpFest();
+    if (ab < GP_START_AB) ab = GP_START_AB;
     if (fest && fest.tage.length) {
       var letzter = fest.tage.map(function (t) { return t.tag; }).sort().pop();
       if (letzter >= ab) ab = tagPlus(letzter, 1);
@@ -2532,7 +2534,8 @@
       '<div class="ak-kennzahl"><div class="v">' + (schnitt || '–') + '</div><div class="k">Ø Note im Plan (0–100)</div></div></div>';
 
     // Nächster Tag: Go oder überspringen
-    var fest = gpFest(), naechster = gpNaechsterTag();
+    var fest = gpFest(), naechster = gpNaechsterTag(), spaeter = null;
+    if (naechster && naechster.tag > tagPlus(heuteIso(), 1)) { spaeter = naechster; naechster = null; }   // gefragt wird erst am Vorabend
     if (fest) {
       var offen = fest.tage.filter(function (t) { return t.status === 'offen'; }).length;
       html += '<section class="ak-karte ak-gp-go"><div class="ak-karte-kopf"><h2>' + (naechster ? 'Gebiete für ' + esc(gpTagKurz(naechster.tag)) + ' – passt das?' : 'Festgelegter Plan') + '</h2>' +
@@ -2548,7 +2551,9 @@
           '<button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-ueberspringen" data-wert="' + esc(naechster.tag) + '"' + (GP.sendet ? ' disabled' : '') + '>Tag überspringen</button></div>' +
           '<p class="tiny mt-8">Nach dem Go werden die Gebiete im Horizon CRM angelegt, dem Partner zugewiesen und jeder bekommt eine Push-Nachricht mit seinem Gebiet. Ohne Go passiert nichts.</p>';
       } else {
-        html += '<p class="small">Kein offener Tag mehr – unten einen neuen Tagesplan festlegen.</p>';
+        html += spaeter
+          ? '<p class="small">Erster Plantag: <strong>' + esc(gpTagKurz(spaeter.tag)) + '</strong> – die Frage nach deinem Go kommt am Vorabend (' + esc(gpTagKurz(tagPlus(spaeter.tag, -1))) + ') um 18 Uhr per Push – vorher wird nichts vergeben.</p>'
+          : '<p class="small">Kein offener Tag mehr – unten einen neuen Tagesplan festlegen.</p>';
       }
       html += (GP.goErgebnis ? '<div class="ak-hinweis mt-16">' + GP.goErgebnis + '</div>' : '') +
         '<details class="mt-16"><summary class="small">Ganzer festgelegter Plan</summary><div class="ak-tabelle-rahmen mt-8"><table class="ak-tabelle ak-gp-plan"><thead><tr><th>Tag</th><th>Status</th><th>Gebiete</th></tr></thead><tbody>' +
@@ -2563,7 +2568,7 @@
 
     // Einstellungen
     html += '<section class="ak-karte' + (fest ? ' mt-24' : '') + '"><div class="ak-karte-kopf"><h2>' + (fest ? 'Weitere Tage planen' : 'Tagesplan einstellen') + '</h2></div><div class="ak-gp-einst">' +
-      '<label class="field"><span>Erster Tag</span><input class="input" type="date" data-gp="start" value="' + esc(GP.start || gpStandardStart()) + '"></label>' +
+      '<label class="field"><span>Erster Tag</span><input class="input" type="date" data-gp="start" min="' + GP_START_AB + '" value="' + esc(GP.start || gpStandardStart()) + '"></label>' +
       '<label class="field"><span>Arbeitstage</span><input class="input" type="number" min="1" max="60" data-gp="tage" value="' + GP.tage + '"></label>' +
       '<label class="ak-gp-haken"><input type="checkbox" data-gp="samstag"' + (GP.samstag ? ' checked' : '') + '> Samstag mitplanen</label></div>' +
       '<p class="small mt-16"><strong>Partner:</strong></p><div class="ak-gp-partner">' + (partner.length ? partner.map(function (p) {
@@ -2571,7 +2576,7 @@
           '<i class="ak-farbe" style="background:' + p.farbe + '"></i>' + esc(p.name) +
           (p.crmId != null ? '' : ' <small class="muted" title="Im CRM kein Mitarbeiter mit dem Namen „' + esc(p.crmName) + '“ gefunden – Gebiet wird ohne Zuweisung angelegt">(nicht im CRM gefunden)</small>') + '</label>';
       }).join('') : '<span class="muted">Keine aktiven Partner.</span>') + '</div>' +
-      '<p class="tiny mt-8">Feiertage werden nicht berücksichtigt – bei Bedarf „Erster Tag“ oder die Zahl der Tage anpassen.</p></section>';
+      '<p class="tiny mt-8">Vergeben wird frühestens ab ' + esc(gpTagKurz(GP_START_AB)) + '. Feiertage werden nicht berücksichtigt – bei Bedarf „Erster Tag“ oder die Zahl der Tage anpassen.</p></section>';
 
     // Karte
     html += '<section class="ak-karte mt-24 ak-rt-karte-rahmen"><div class="ak-karte-kopf"><h2>Karte</h2>' +
@@ -2707,8 +2712,7 @@
       plan.festgelegt_am = new Date().toISOString(); plan.von = name(S.profil);
       await D.einstellungSpeichern('gebietsplan', plan);
       GP.gespeichert = plan; GP.start = null;
-      GP.ergebnis = '<strong>' + neu.length + ' Tage festgelegt.</strong> Die erste Frage kommt am Abend vor dem ' + esc(gpTagKurz(neu[0].tag)) + ' um 18 Uhr' +
-        (neu[0].tag === tagPlus(heuteIso(), 1) && new Date().getHours() >= 18 ? ' – für morgen kannst du oben direkt Go geben' : '') + '.';
+      GP.ergebnis = '<strong>' + neu.length + ' Tage festgelegt.</strong> Die erste Frage kommt am ' + esc(gpTagKurz(tagPlus(neu[0].tag, -1))) + ' um 18 Uhr' + (neu[0].tag === tagPlus(heuteIso(), 1) && new Date().getHours() >= 18 ? ' – für morgen kannst du oben direkt Go geben' : '') + '.';
       toast(neu.length + ' Tage festgelegt.');
       gpAufbereiten(); gpPlanen();
     } catch (e) {
@@ -2792,7 +2796,7 @@
 
   function gpEinstellung(el) {
     var f = el.getAttribute('data-gp');
-    if (f === 'start') GP.start = el.value || null;
+    if (f === 'start') GP.start = el.value && el.value >= GP_START_AB ? el.value : (el.value ? GP_START_AB : null);
     else if (f === 'tage') GP.tage = Math.max(1, Math.min(60, Number(el.value) || 10));
     else if (f === 'samstag') GP.samstag = el.checked;
     else if (f === 'zuweisen') GP.zuweisen = el.checked;

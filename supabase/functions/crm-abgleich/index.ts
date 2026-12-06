@@ -774,7 +774,9 @@ async function gebieteAbend(body: any) {
   if (!body?.sofort && jetzt.stunde !== 18) return { gefragt: false, grund: 'nicht 18 Uhr' };
   const plan = await gebietsplanLesen();
   if (!plan || plan.version !== 2 || !Array.isArray(plan.tage)) return { gefragt: false, grund: 'kein Plan' };
-  const tag = plan.tage.find((t: any) => t.tag > jetzt.datum && t.status === 'offen');
+  // gefragt wird nur am Vorabend des Plantags (Sonntagabend für Montag)
+  const morgen = new Date(jetzt.datum + 'T12:00:00Z'); morgen.setUTCDate(morgen.getUTCDate() + 1);
+  const tag = plan.tage.find((t: any) => t.tag === morgen.toISOString().slice(0, 10) && t.status === 'offen');
   const admins = await adminIds();
   const url = 'akademie.html#/admin/gebiete';
   if (!tag) {

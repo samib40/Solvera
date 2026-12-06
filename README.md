@@ -271,9 +271,11 @@ und erst das Go legt die Gebiete des Tages im Horizon CRM an und weist sie zu.
   Partner, CRM-Mitarbeiter, Notiz). **Im CRM passiert dabei nichts.** Weitere Tage werden
   hinten angehängt (erster Tag = nach dem letzten festgelegten Tag); „Offene Tage verwerfen“
   gibt deren Gebiete wieder frei. Die Namen festgelegter Gebiete sind reserviert.
+* **Start:** vergeben wird frühestens ab **Mo. 04.01.2027** (`GP_START_AB` in `akademie.js`).
 * **Abendfrage:** Zeitplan `crm-gebiete-abend` (`supabase/erweiterung-gebietsplan.sql`, 16 und
   17 Uhr UTC) ruft den Modus `gebiete_abend` auf. Um 18 Uhr Berliner Zeit geht an alle
-  Admin-Geräte eine Push-Nachricht mit den Gebieten des nächsten offenen Plantags (plus Meldung
+  Admin-Geräte eine Push-Nachricht mit den Gebieten des nächsten Tags (nur am Vorabend, also
+  Sonntagabend für Montag) (plus Meldung
   im Leitstand), einmal je Tag. Ist nichts mehr geplant, kommt einmal „Gebietsplan aufgebraucht“.
 * **Go:** Kasten „Gebiete für … – passt das?“ oben auf der Seite (die Push-Nachricht öffnet ihn).
   „Go“ ruft den Modus `gebiete_freigeben` auf (nur angemeldete Admins, nicht der Zeitplan): legt
