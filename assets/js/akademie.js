@@ -119,7 +119,8 @@
     brief: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     telefon: '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
     karte: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
-    auto: '<path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>'
+    auto: '<path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>',
+    mehr: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
   };
   function ico(n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICO[n] + '</svg>';
@@ -272,7 +273,12 @@
   function geheZu(p) { location.hash = '#/' + p; }
 
   function navZeichnen() {
-    if (!S.profil || S.profil.status !== 'aktiv') { nav.hidden = true; nav.innerHTML = ''; return; }
+    mehrZeigen(false);
+    if (!S.profil || S.profil.status !== 'aktiv') {
+      nav.hidden = true; nav.innerHTML = '';
+      var t = document.getElementById('ak-tabs'); if (t) { t.remove(); document.body.classList.remove('hat-tabs'); }
+      return;
+    }
     var p = pfad(); var h = p[0] || '';
     var neu = anzahlNeu(), meld = ungeleseneMeldungen();
     var abrNeu = !istAdmin() && S.abrechnungen ? S.abrechnungen.filter(function (a) { return !a.gesehen_am; }).length : 0;
@@ -308,6 +314,49 @@
         (x[3] ? ' aria-current="page"' : '') + '>' + ico(x[1]) + x[2] + '</a>';
     }).join('');
     nav.hidden = false;
+    tabsZeichnen(P, reihe);
+  }
+
+  /* Handy: Leiste unten mit den vier wichtigsten Punkten und „Mehr“ für den Rest –
+     mit dem Daumen erreichbar wie in einer App. Ab 641 px bleibt die Leiste oben. */
+  var TAB_KURZ = { start: 'Übersicht', dashboard: 'Dashboard', route: 'Route', lektionen: 'Lektionen', team: 'Team', partner: 'Partner', routen: 'Routen' };
+  function tabsZeichnen(P, reihe) {
+    var tabs = document.getElementById('ak-tabs');
+    if (!tabs) {
+      tabs = document.createElement('nav'); tabs.id = 'ak-tabs'; tabs.className = 'ak-tabs'; tabs.setAttribute('aria-label', 'Hauptmenü');
+      document.body.appendChild(tabs);
+      document.body.classList.add('hat-tabs');
+    }
+    var haupt = istAdmin() ? ['start', 'team', 'partner', 'routen'] : ['start', 'dashboard', 'route', 'lektionen'];
+    var rest = reihe.filter(function (k) { return haupt.indexOf(k) === -1; });
+    var zahl = function (k) { var m = /ak-zahl">(\d+)/.exec(P[k][2]); return m ? Number(m[1]) : 0; };
+    var restZahl = rest.reduce(function (a, k) { return a + zahl(k); }, 0);
+    var restAktiv = rest.some(function (k) { return P[k][3]; });
+    var offen = !!(document.getElementById('ak-mehr') && !document.getElementById('ak-mehr').hidden);
+    tabs.innerHTML = haupt.map(function (k) {
+      var x = P[k], z = zahl(k);
+      return '<a href="#/' + x[0] + '"' + (x[3] ? ' class="is-active" aria-current="page"' : '') + '>' + ico(x[1]) +
+        (z ? '<span class="ak-zahl">' + z + '</span>' : '') + '<span>' + TAB_KURZ[k] + '</span></a>';
+    }).join('') +
+      '<button type="button" data-aktion="nav-mehr" aria-expanded="' + offen + '" aria-controls="ak-mehr"' + (restAktiv ? ' class="is-active"' : '') + '>' + ico('mehr') +
+      (restZahl ? '<span class="ak-zahl">' + restZahl + '</span>' : '') + '<span>Mehr</span></button>';
+    var mehr = document.getElementById('ak-mehr');
+    if (!mehr) {
+      mehr = document.createElement('div'); mehr.id = 'ak-mehr'; mehr.className = 'ak-mehr'; mehr.hidden = true;
+      document.body.appendChild(mehr);
+    }
+    mehr.innerHTML = '<div class="ak-mehr-hintergrund" data-aktion="nav-mehr-zu"></div><div class="ak-mehr-blatt" role="dialog" aria-label="Weitere Menüpunkte"><span class="ak-mehr-griff" aria-hidden="true"></span>' +
+      rest.map(function (k) {
+        var x = P[k];
+        return '<a href="#/' + x[0] + '"' + (x[3] ? ' class="is-active" aria-current="page"' : '') + '>' + ico(x[1]) + '<span>' + x[2] + '</span></a>';
+      }).join('') + '</div>';
+  }
+  function mehrZeigen(an) {
+    var m = document.getElementById('ak-mehr'); if (!m) return;
+    m.hidden = !an;
+    document.body.classList.toggle('mehr-offen', !!an);
+    var k = document.querySelector('#ak-tabs [data-aktion="nav-mehr"]'); if (k) k.setAttribute('aria-expanded', String(!!an));
+    if (an) { var a = m.querySelector('a'); if (a) a.focus({ preventScroll: true }); }
   }
 
   function kontoZeichnen() {
@@ -3225,6 +3274,8 @@
     'gp-ansicht': function (el) { GP.ansicht = el.getAttribute('data-wert'); GP.erhalten = true; vGebiete(); },
     'gp-alle': function () { GP.alle = true; GP.erhalten = true; vGebiete(); },
     'gp-festlegen': function () { return gpFestlegen(); },
+    'nav-mehr': function () { var m = document.getElementById('ak-mehr'); mehrZeigen(m && m.hidden); },
+    'nav-mehr-zu': function () { mehrZeigen(false); },
     'gp-go': function (el) { return gpGo(el.getAttribute('data-wert'), false); },
     'gp-ueberspringen': function (el) { return gpGo(el.getAttribute('data-wert'), true); },
     'gp-verwerfen': function () { return gpVerwerfen(); },
@@ -3358,7 +3409,8 @@
   /* =======================================================================
      Start
      ======================================================================= */
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') mehrZeigen(false); });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
     navigator.serviceWorker.register('akademie-sw.js', { scope: './akademie' }).catch(function () { /* ohne Offline-Speicher weiter */ });
   }
   (async function () {

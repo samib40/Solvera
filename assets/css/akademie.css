@@ -810,3 +810,52 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-gp-loeschen { border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
 .ak-gefahr { color: var(--err); border-color: var(--err); }
 .ak-gefahr:hover { background: var(--err); color: #fff; }
+
+/* ---------- Handy: Menüleiste unten (App-Gefühl, mit dem Daumen erreichbar) ---------- */
+.ak-tabs, .ak-mehr { display: none; }
+@media (max-width: 640px) {
+  body.hat-tabs .ak-nav { display: none; }
+  body.hat-tabs { padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  body.hat-tabs .ak-toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .ak-tabs {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 150;
+    padding: 6px max(6px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+    background: rgba(var(--bg-rgb), .94);
+    backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border-top: 1px solid var(--line);
+  }
+  .ak-tabs a, .ak-tabs button {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-height: 52px; padding: 4px 2px; border: 0; border-radius: 12px; background: none;
+    font: inherit; font-size: .68rem; font-weight: 650; color: var(--txt-3, var(--txt-2)); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; transition: color .15s ease, background .15s ease;
+  }
+  .ak-tabs svg { width: 23px; height: 23px; }
+  .ak-tabs .is-active { color: var(--brass-text); }
+  .ak-tabs .is-active svg { stroke-width: 2.4; }
+  .ak-tabs a:active, .ak-tabs button:active { background: rgba(var(--schleier), .06); }
+  .ak-tabs .ak-zahl { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 18px; height: 18px; font-size: .66rem; }
+  .ak-mehr { display: block; position: fixed; inset: 0; z-index: 140; }
+  .ak-mehr[hidden] { display: none !important; }
+  .ak-mehr-hintergrund { position: absolute; inset: 0; background: rgba(8, 7, 5, .42); animation: ak-mehr-ein .2s ease-out; }
+  .ak-mehr-blatt {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    padding: 10px 14px calc(80px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface); border-radius: 22px 22px 0 0; box-shadow: var(--shadow-lg);
+    max-height: 80vh; overflow-y: auto; animation: ak-mehr-hoch .24s cubic-bezier(.2, .8, .2, 1);
+  }
+  .ak-mehr-griff { grid-column: 1 / -1; justify-self: center; width: 40px; height: 4px; margin: 2px 0 8px; border-radius: 4px; background: var(--line-strong); }
+  .ak-mehr-blatt a {
+    display: flex; flex-direction: column; align-items: center; gap: 7px; text-align: center;
+    padding: 14px 6px; border-radius: 14px; background: rgba(var(--schleier), .04);
+    font-size: .8rem; font-weight: 650; color: var(--txt);
+  }
+  .ak-mehr-blatt a svg { width: 24px; height: 24px; color: var(--brass-text); }
+  .ak-mehr-blatt a.is-active { background: var(--brass-soft); box-shadow: inset 0 0 0 1px var(--brass-line); }
+  body.mehr-offen { overflow: hidden; }
+}
+@keyframes ak-mehr-ein { from { opacity: 0; } }
+@keyframes ak-mehr-hoch { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .ak-mehr-hintergrund, .ak-mehr-blatt { animation: none; } }
