@@ -459,6 +459,14 @@ Links lassen sich aber weitergeben.
   gegen gezielte Manipulation durch Programmierkundige, die die Schnittstelle von
   Hand ansprechen, nicht vollständig.
 * Die Akademie ist nicht Teil von `vorschau.html`; zum Ansehen `akademie.html` direkt öffnen.
+* **App-Bedienung auf dem Handy:** bis 640 px Breite sitzt das Menü unten (vier Hauptpunkte +
+  „Mehr“), darüber oben wie gehabt.
+* **Schnell auch mit schwachem Netz** (`akademie-sw.js`): Dateien mit `?v=` kommen sofort aus
+  dem Speicher, die Seite selbst wartet höchstens 3 Sekunden aufs Netz. Deshalb bei jeder
+  Änderung die Versionsnummer in `akademie.html` **und** `CACHE` in `akademie-sw.js` erhöhen.
+  Ohne Netz erscheint oben „Keine Internetverbindung“, die App bleibt bedienbar.
+* **Frische Daten:** im Hintergrund wird nichts abgefragt (Akku); zurück in der App holt sie
+  sofort Neues, nach über 15 Minuten Pause alles.
 
 | Datei | Zweck |
 |-------|-------|
