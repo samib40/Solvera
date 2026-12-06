@@ -28,6 +28,11 @@
 //                             freigegebene Vorschläge im CRM anlegen (nur Admin)
 //    { "modus": "gebiete_loeschen", "ids": [...], "bestaetigung": "ALLE LÖSCHEN" }
 //                             bestehende Gebiete im CRM endgültig löschen (nur Admin)
+//    { "modus": "gebiete_abend" } Zeitplan 16/17 Uhr UTC: um 18 Uhr Berliner Zeit Push an die
+//                             Admins mit den Gebieten des nächsten Plantags („Passt das?“)
+//    { "modus": "gebiete_freigeben", "tag": "JJJJ-MM-TT" }  Go des Admins: die Gebiete dieses
+//                             Plantags (einstellungen.gebietsplan) im CRM anlegen, zuweisen,
+//                             Partner per Push informieren (nur Admin)
 //    { "tage": 90 }           Zeitraum, Standard 90 Tage
 //
 //  Erlaubt für: angemeldete Admins der Akademie (Authorization: Bearer <Token>)
@@ -65,6 +70,16 @@ async function db(pfad: string, opt: { methode?: string; daten?: unknown; prefer
   const text = await r.text();
   if (!r.ok) throw new Error(`Datenbank ${r.status}: ${text.slice(0, 200)}`);
   return text ? JSON.parse(text) : null;
+}
+
+// Name des angemeldeten Admins (für das Go der Gebietsplanung – der Zeitplan darf das nicht)
+async function werAufruft(req: Request): Promise<string> {
+  const auth = req.headers.get('authorization') || '';
+  const u = auth.startsWith('Bearer ') ? await fetch(`${SB}/auth/v1/user`, { headers: { apikey: SR, Authorization: auth } }) : null;
+  const nutzer = u && u.ok ? await u.json() : null;
+  const p = nutzer?.id ? await db(`profile?select=vorname,nachname,rolle,status&id=eq.${nutzer.id}`) : null;
+  if (!p?.[0] || p[0].rolle !== 'admin' || p[0].status !== 'aktiv') throw new Error('Das Go kann nur ein angemeldeter Admin geben.');
+  return `${p[0].vorname || ''} ${p[0].nachname || ''}`.trim();
 }
 
 async function berechtigt(req: Request): Promise<boolean> {
@@ -467,7 +482,7 @@ async function callcenterDaten(token: string, von: string, bis: string) {
 }
 
 // ---------- Neue Leads (jede Minute): Glückwunsch-Meldung + Push ----------
-async function pushen(titel: string, text: string, nur: (abo: any) => boolean = () => true): Promise<number> {
+async function pushen(titel: string, text: string, nur: (abo: any) => boolean = () => true, url = 'akademie.html#/'): Promise<number> {
   const pub = Deno.env.get('VAPID_OEFFENTLICH'), priv = Deno.env.get('VAPID_PRIVAT');
   if (!pub || !priv) return 0;
   let webpush: any;
@@ -478,7 +493,7 @@ async function pushen(titel: string, text: string, nur: (abo: any) => boolean = 
   await Promise.all(abos.map(async (a: any) => {
     try {
       await webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } },
-        JSON.stringify({ titel, text, url: 'akademie.html#/', tag: 'lead-' + Date.now() }), { TTL: 3600, urgency: 'high' });
+        JSON.stringify({ titel, text, url, tag: 'lead-' + Date.now() }), { TTL: 3600, urgency: 'high' });
       ok++;
     } catch (e: any) {
       if (e?.statusCode === 404 || e?.statusCode === 410) await db(`push_abos?id=eq.${a.id}`, { methode: 'DELETE' }).catch(() => {});
@@ -737,6 +752,80 @@ async function gebieteAnlegen(token: string, liste: any) {
   return { angelegt, ergebnis };
 }
 
+// ---------- Gebietsplan: abends fragen, nach Go anlegen ----------
+// einstellungen.gebietsplan = { version: 2, tage: [{ tag, status: 'offen'|'freigegeben'|'uebersprungen',
+//   gebiete: [{ name, polygon, color, crm_id, partner_id, partner, note, s, h }] }], gefragt: { tag: zeit } }
+const wochentag = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+
+async function gebietsplanLesen(): Promise<any> {
+  return (await db('einstellungen?select=wert&schluessel=eq.gebietsplan'))?.[0]?.wert || null;
+}
+async function gebietsplanSchreiben(plan: any) {
+  await db('einstellungen?on_conflict=schluessel', { methode: 'POST', prefer: 'resolution=merge-duplicates',
+    daten: { schluessel: 'gebietsplan', wert: plan } });
+}
+async function adminIds(): Promise<Set<string>> {
+  const p = await db('profile?select=id&rolle=eq.admin&status=eq.aktiv');
+  return new Set((p || []).map((x: any) => x.id));
+}
+
+async function gebieteAbend(body: any) {
+  const jetzt = berlinHeute();
+  if (!body?.sofort && jetzt.stunde !== 18) return { gefragt: false, grund: 'nicht 18 Uhr' };
+  const plan = await gebietsplanLesen();
+  if (!plan || plan.version !== 2 || !Array.isArray(plan.tage)) return { gefragt: false, grund: 'kein Plan' };
+  const tag = plan.tage.find((t: any) => t.tag > jetzt.datum && t.status === 'offen');
+  const admins = await adminIds();
+  const url = 'akademie.html#/admin/gebiete';
+  if (!tag) {
+    const schon = plan.tage.some((t: any) => t.tag > jetzt.datum);
+    if (schon || plan.leer_gemeldet === jetzt.datum) return { gefragt: false, grund: 'nichts offen' };
+    plan.leer_gemeldet = jetzt.datum; await gebietsplanSchreiben(plan);
+    const text = 'Für die nächsten Tage sind keine Gebiete mehr geplant. Bitte in der Akademie einen neuen Tagesplan festlegen.';
+    await db('meldungen', { methode: 'POST', daten: { art: 'info', text: 'Gebietsplanung: ' + text } }).catch(() => null);
+    return { gefragt: true, leer: true, push: await pushen('Gebietsplan aufgebraucht', text, (a) => admins.has(a.nutzer_id), url) };
+  }
+  plan.gefragt = plan.gefragt || {};
+  if (plan.gefragt[tag.tag] && !body?.sofort) return { gefragt: false, grund: 'schon gefragt', tag: tag.tag };
+  const zeilen = (tag.gebiete || []).map((g: any) => `${g.partner}: ${g.name}`);
+  const text = `Gebiete für ${wochentag(tag.tag)} – passt das?\n${zeilen.join('\n')}\nAntippen und „Go“ geben, erst dann bekommen die Jungs ihre Gebiete.`;
+  await db('meldungen', { methode: 'POST', daten: { art: 'info', text: 'Gebietsplanung: ' + text.replace(/\n/g, ' · ') } }).catch(() => null);
+  const push = await pushen(`Gebiete für ${wochentag(tag.tag)} – Go?`, zeilen.join(' · '), (a) => admins.has(a.nutzer_id), url);
+  plan.gefragt[tag.tag] = new Date().toISOString();
+  await gebietsplanSchreiben(plan);
+  return { gefragt: true, tag: tag.tag, push };
+}
+
+async function gebieteFreigeben(token: string, body: any, von: string) {
+  const plan = await gebietsplanLesen();
+  if (!plan || plan.version !== 2) throw new Error('Kein gespeicherter Tagesplan.');
+  const tag = (plan.tage || []).find((t: any) => t.tag === body?.tag);
+  if (!tag) throw new Error('Diesen Tag gibt es im Plan nicht.');
+  if (tag.status === 'freigegeben') throw new Error('Dieser Tag ist schon freigegeben.');
+  if (body?.ueberspringen) {
+    tag.status = 'uebersprungen'; tag.geaendert_am = new Date().toISOString(); tag.von = von;
+    await gebietsplanSchreiben(plan);
+    return { tag: tag.tag, status: tag.status, angelegt: 0, ergebnis: [] };
+  }
+  const r = await gebieteAnlegen(token, (tag.gebiete || []).map((g: any) => ({
+    name: g.name, polygon: g.polygon, color: g.color, start_date: tag.tag, note: g.note,
+    user_ids: g.crm_id != null ? [g.crm_id] : [],
+  })));
+  const fehler = r.ergebnis.filter((e: any) => !e.ok && !/schon/.test(e.meldung || ''));
+  if (!fehler.length) { tag.status = 'freigegeben'; tag.freigegeben_am = new Date().toISOString(); tag.von = von; }
+  tag.ergebnis = r.ergebnis;
+  await gebietsplanSchreiben(plan);
+  // Partner informieren: jeder bekommt seine Gebiete für den Tag aufs Handy
+  let push = 0;
+  if (!fehler.length) {
+    for (const g of tag.gebiete || []) {
+      if (!g.partner_id) continue;
+      push += await pushen(`Dein Gebiet für ${wochentag(tag.tag)}`, `${g.name} – steht jetzt im CRM.`, (a) => a.nutzer_id === g.partner_id).catch(() => 0);
+    }
+  }
+  return { tag: tag.tag, status: tag.status, angelegt: r.angelegt, ergebnis: r.ergebnis, push };
+}
+
 async function gebieteLoeschen(token: string, body: any) {
   if (body?.bestaetigung !== 'ALLE LÖSCHEN') throw new Error('Bestätigung fehlt – nichts gelöscht.');
   // nur die Gebiete, die der Admin auf der Seite gesehen hat (ids), sonst nichts
@@ -839,6 +928,15 @@ Deno.serve(async (req) => {
     if (body.modus === 'gebiete_loeschen') {
       // Bestehende Gebiete im CRM endgültig löschen (nur Admin, mit ausdrücklicher Bestätigung)
       return antwort({ ok: true, modus: 'gebiete_loeschen', ...(await gebieteLoeschen(token, body)) });
+    }
+
+    if (body.modus === 'gebiete_abend') {
+      return antwort({ ok: true, modus: 'gebiete_abend', ...(await gebieteAbend(body)) });
+    }
+
+    if (body.modus === 'gebiete_freigeben') {
+      const von = await werAufruft(req);
+      return antwort({ ok: true, modus: 'gebiete_freigeben', ...(await gebieteFreigeben(token, body, von)) });
     }
 
     if (body.modus === 'gebiete_anlegen') {

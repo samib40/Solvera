@@ -215,9 +215,10 @@ Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis 
 Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete mit **mindestens 250
 Häusern** vor (Regierungsbezirk Karlsruhe bis 42 km um Karlsruhe und die Pfalz westlich des
 Rheins bis 75 km: Wörth, Kandel, Germersheim, Landau, Speyer, Neustadt bis Kaiserslautern
-und Landstuhl; davon nur, was **höchstens 60 Minuten Fahrt** ab Karlsruhe liegt), zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Im
-Horizon CRM wird erst etwas angelegt, wenn der Admin unten auf **„… Gebiete im CRM anlegen“**
-drückt und die Rückfrage bestätigt.
+und Landstuhl; davon nur, was **höchstens 60 Minuten Fahrt** ab Karlsruhe liegt), zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Die
+Partner bekommen ihre Gebiete **erst nach dem Go des Admins am Vorabend**: der Plan wird nur
+festgelegt, jeden Abend um 18 Uhr kommt eine Push-Nachricht „Gebiete für morgen – passt das?“,
+und erst das Go legt die Gebiete des Tages im Horizon CRM an und weist sie zu.
 
 **Vorschläge** (`assets/data/gebietsplanung.json`, einmal berechnet mit `tools/gebietsplanung/`):
 
@@ -265,15 +266,24 @@ drückt und die Rückfrage bestätigt.
   `DELETE /api/territories/{id}/`). **Nicht rückgängig zu machen** – die Hausstände im CRM
   („nicht erneut besuchen“ usw.) sind danach weg. Die zugehörigen Zeilen in `gebiet_stand` /
   `route_gebiet_stand` werden mit gelöscht; Routenpunkte der letzten 30 Tage bleiben.
-* **Freigabe:** legt die Gebiete des Tagesplans im CRM an (`POST /api/territories/create/`:
-  Name, Umriss, Startdatum = Plantag, Status aktiv, Notiz mit Partner und Note) und weist sie auf
-  Wunsch dem Partner zu (CRM-Mitarbeiter über den CRM-Namen des Partners). Namen, die es im CRM
-  schon gibt, werden übersprungen. Danach lädt die Seite neu – die angelegten Gebiete sind dann
-  CRM-Bestand, die nächsten Vorschläge rücken nach. Der freigegebene Plan wird unter
-  `einstellungen.gebietsplan` vermerkt, im Leitstand erscheint eine Meldung.
+* **Plan festlegen:** speichert die Tage des Vorschlags unter `einstellungen.gebietsplan`
+  (`version: 2`, je Tag `status` offen / freigegeben / uebersprungen, je Gebiet Name, Umriss,
+  Partner, CRM-Mitarbeiter, Notiz). **Im CRM passiert dabei nichts.** Weitere Tage werden
+  hinten angehängt (erster Tag = nach dem letzten festgelegten Tag); „Offene Tage verwerfen“
+  gibt deren Gebiete wieder frei. Die Namen festgelegter Gebiete sind reserviert.
+* **Abendfrage:** Zeitplan `crm-gebiete-abend` (`supabase/erweiterung-gebietsplan.sql`, 16 und
+  17 Uhr UTC) ruft den Modus `gebiete_abend` auf. Um 18 Uhr Berliner Zeit geht an alle
+  Admin-Geräte eine Push-Nachricht mit den Gebieten des nächsten offenen Plantags (plus Meldung
+  im Leitstand), einmal je Tag. Ist nichts mehr geplant, kommt einmal „Gebietsplan aufgebraucht“.
+* **Go:** Kasten „Gebiete für … – passt das?“ oben auf der Seite (die Push-Nachricht öffnet ihn).
+  „Go“ ruft den Modus `gebiete_freigeben` auf (nur angemeldete Admins, nicht der Zeitplan): legt
+  die Gebiete des Tages im CRM an (`POST /api/territories/create/`, Startdatum = Plantag, Status
+  aktiv), weist sie dem Partner zu und schickt jedem Partner eine Push-Nachricht mit seinem
+  Gebiet. „Tag überspringen“ vergibt nichts. Ohne Go passiert nichts.
 
 **Einrichtung:** neue Fassung von `supabase/functions/crm-abgleich/index.ts` deployen
-(Modi `gebiete_karte`, `gebiete_anlegen` und `gebiete_loeschen`). Keine neue Tabelle nötig.
+(Modi `gebiete_karte`, `gebiete_anlegen`, `gebiete_loeschen`, `gebiete_abend`,
+`gebiete_freigeben`) und `supabase/erweiterung-gebietsplan.sql` ausführen. Keine neue Tabelle nötig.
 
 **Vorschläge neu berechnen** (z. B. alle paar Monate), in einem leeren Arbeitsordner:
 

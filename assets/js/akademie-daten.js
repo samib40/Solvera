@@ -946,6 +946,16 @@
           s.demoGebieteGeloescht = (s.demoGebieteGeloescht || []).concat(weg.map(String)); sichern();
           return { ok: true, modus: 'gebiete_loeschen', geloescht: weg.length, offen: 0, fehler: [] };
         }
+        if (modus === 'gebiete_freigeben') {
+          var plan = s.einstellungen.gebietsplan, tag = plan && (plan.tage || []).filter(function (t) { return t.tag === (extra && extra.tag); })[0];
+          if (!tag) return { ok: false, meldung: 'Diesen Tag gibt es im Plan nicht.' };
+          if (tag.status === 'freigegeben') return { ok: false, meldung: 'Dieser Tag ist schon freigegeben.' };
+          if (extra.ueberspringen) { tag.status = 'uebersprungen'; sichern(); return { ok: true, tag: tag.tag, status: tag.status, angelegt: 0, ergebnis: [] }; }
+          s.demoGebiete = (s.demoGebiete || []).concat(tag.gebiete.map(function (g) { return g.name; }));
+          tag.status = 'freigegeben'; tag.freigegeben_am = new Date().toISOString(); sichern();
+          return { ok: true, modus: 'gebiete_freigeben', tag: tag.tag, status: tag.status, angelegt: tag.gebiete.length, push: tag.gebiete.length,
+            ergebnis: tag.gebiete.map(function (g, i) { return { name: g.name, ok: true, id: 2000 + i }; }) };
+        }
         if (modus === 'gebiete_anlegen') {
           var liste = (extra && extra.gebiete) || [];
           s.demoGebiete = (s.demoGebiete || []).concat(liste.map(function (g) { return g.name; })); sichern();
