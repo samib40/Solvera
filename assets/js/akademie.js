@@ -603,13 +603,15 @@
     if (feierOffen || !e) return;
     feierOffen = true;
     var vorname = S.profil.vorname || name(S.profil);
+    var dt = e.details || {}, nl = Number(dt.netto_lead) || 70, nt = Number(dt.netto_team) || 0;
     var h = document.createElement('div'); h.className = 'ak-feier'; h.setAttribute('role', 'dialog'); h.setAttribute('aria-modal', 'true'); h.setAttribute('aria-label', 'Glückwunsch');
     h.innerHTML = '<div class="ak-feier-karte"><div class="ak-feier-pokal" aria-hidden="true">' + ico('pokal') + '</div>' +
       '<span class="ak-feier-eyebrow">' + (e.stufe > 2000 ? 'Unaufhaltsam' : 'Starke Woche') + '</span>' +
       '<h2>Hey ' + esc(vorname) + ', Glückwunsch!</h2><p>Du hast diese Woche schon</p>' +
       '<div class="ak-feier-betrag" data-ziel="' + Number(e.betrag) + '">' + euro(0) + '</div><p>verdient.</p>' +
-      '<div class="ak-feier-details"><span><b>' + e.leads + '</b> qualifizierte Leads</span><span>× 83,30 € brutto</span></div>' +
-      '<button class="btn ak-feier-knopf" type="button">Weiter so 🔥</button><small>70 € netto je qualifiziertem Lead zzgl. 19 % MwSt., Woche ab Montag</small></div>';
+      '<div class="ak-feier-details"><span><b>' + e.leads + '</b> ' + (dt.team_leads ? 'eigene Leads' : 'qualifizierte Leads') + '</span><span>× ' + euro(nl * 1.19) + ' brutto</span>' +
+      (dt.team_leads ? '<span><b>' + dt.team_leads + '</b> Team-Leads</span><span>× ' + euro(nt * 1.19) + ' brutto</span>' : '') + '</div>' +
+      '<button class="btn ak-feier-knopf" type="button">Weiter so 🔥</button><small>' + nl + ' € netto je qualifiziertem Lead' + (dt.team_leads ? ' + ' + nt + ' € je Team-Lead' : '') + ' zzgl. 19 % MwSt., Woche ab Montag</small></div>';
     document.body.appendChild(h);
     konfetti(h); fanfare();
     var el = h.querySelector('.ak-feier-betrag'), ziel = Number(e.betrag), t0 = performance.now();
