@@ -2499,9 +2499,9 @@
     return 'hsl(' + Math.round(t * 120) + ', 68%, 42%)';
   }
   function gpFahrt(k) { return k.f != null ? Math.round(k.f) + ' Minuten' : '–'; }
-  function gpProzent(x) { return Math.round(x * 100) + ' %'; }
+  function gpProzent(x) { return Math.round(x * 100) + ' Prozent'; }
   function gpKomma(x) { return String(x).replace('.', ','); }
-  function gpTagKurz(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }); }
+  function gpTagKurz(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' }); }
 
   function gpInfo(k) {
     return '<strong>' + esc(k.name || k.ortName) + '</strong>' + (k.status === 'schwach' ? ' <em>(nicht empfohlen)</em>' : '') +
@@ -2540,7 +2540,7 @@
     html += '<div class="ak-kennzahlen">' +
       '<div class="ak-kennzahl"><div class="v">' + fmt(frei.length) + '</div><div class="k">empfohlene neue Gebiete</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + fmt(GP.crm.gebiete.length) + '</div><div class="k">Gebiete schon im CRM (' + fmt(imCrm) + ' Vorschläge ausgelassen)</div></div>' +
-      '<div class="ak-kennzahl"><div class="v">' + geplant.length + '</div><div class="k">im Tagesplan (' + GP.plan.length + ' Tage × ' + aktiv.length + ' Partner)</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + geplant.length + '</div><div class="k">im Tagesplan (' + GP.plan.length + ' Tage mit je ' + aktiv.length + ' Partnern)</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + (schnitt || '–') + '</div><div class="k">Durchschnittliche Note im Plan (0 bis 100)</div></div></div>';
 
     // Nächster Tag: Go oder überspringen
@@ -2599,7 +2599,7 @@
         : '<span><i class="ak-farbe" style="background:' + gpFarbe(85) + '"></i>Note 85+</span><span><i class="ak-farbe" style="background:' + gpFarbe(60) + '"></i>Note 60</span><span><i class="ak-farbe" style="background:' + gpFarbe(35) + '"></i>Note 35</span>') +
       '<span><i class="ak-farbe" style="background:#374151"></i>schon im CRM</span></div>' +
       '<div id="ak-gp-karte" class="ak-rt-karte ak-gp-karte" role="img" aria-label="Karte der Gebietsvorschläge"></div>' +
-      '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszüge Regierungsbezirk Karlsruhe und Pfalz · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
+      '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (Open Database License), Geofabrik-Auszüge Regierungsbezirk Karlsruhe und Pfalz · Marktstammdatenregister der Bundesnetzagentur (Datenlizenz Deutschland – Namensnennung – Version 2.0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
 
     // Tagesplan-Tabelle
     html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>' + (fest ? 'Vorschlag für weitere Tage' : 'Tagesplan') + '</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten – das beste bekommt, wer die meisten qualifizierten Leads hat</span></div>' +
@@ -2612,7 +2612,7 @@
             aktiv.map(function (p) {
               var z = t.zuw.filter(function (x) { return x.p.id === p.id; })[0];
               return '<td>' + (z ? '<button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + z.k.i + '">' + esc(z.k.name) + '</button>' +
-                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' Kilometer Laufweg · ' + gpFahrt(z.k) + '</small>' : '<span class="muted">–</span>') + '</td>';
+                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' Kilometer Laufweg · ' + gpFahrt(z.k) + ' Fahrt ab Karlsruhe</small>' : '<span class="muted">–</span>') + '</td>';
             }).join('') + '<td class="zahlen">' + (noten.length > 1 ? (Math.max.apply(null, noten) - Math.min.apply(null, noten)) : 0) + '</td></tr>';
         }).join('') + '</tbody><tfoot><tr><td colspan="2"><b>Summe der Noten</b></td>' +
         aktiv.map(function (p) { return '<td class="zahlen"><b>' + fmt(GP.summe[p.id] || 0) + '</b></td>'; }).join('') + '<td></td></tr></tfoot></table></div>'
