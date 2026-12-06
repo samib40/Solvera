@@ -859,3 +859,13 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 @keyframes ak-mehr-ein { from { opacity: 0; } }
 @keyframes ak-mehr-hoch { from { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) { .ak-mehr-hintergrund, .ak-mehr-blatt { animation: none; } }
+
+/* ---------- Ohne Internet ---------- */
+.ak-offline {
+  position: fixed; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); z-index: 350; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100vw - 24px);
+  padding: 9px 15px; border-radius: 999px;
+  background: var(--btn-fill); color: var(--btn-txt); box-shadow: var(--shadow-lg);
+  font-size: .82rem; font-weight: 650; animation: ak-mehr-ein .25s ease-out;
+}
+.ak-offline svg { width: 17px; height: 17px; flex: none; color: var(--brass-light); }

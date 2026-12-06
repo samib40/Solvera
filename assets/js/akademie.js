@@ -1994,9 +1994,45 @@
       popupZeigen();
     } catch (e) { /* beim nächsten Mal */ }
   }
+  /* Zurück in der App (Handy entsperrt, Tab gewechselt): sofort Neues holen. Wer länger als
+     15 Minuten weg war, bekommt alle Daten frisch – angezeigt wird neu, aber nur auf Seiten
+     ohne Eingabefelder, damit nichts Getipptes verloren geht. */
+  var wegSeit = 0;
+  var NUR_LESEN = /^(|dashboard|route|neuigkeiten|abrechnungen|lektionen|admin|admin\/team|admin\/routen|admin\/meldungen)$/;
+  function istAmTippen() {
+    var a = document.activeElement;
+    return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || !!document.querySelector('.ak-popup, .ak-feier');
+  }
+  async function auffrischen(alles) {
+    if (!S.profil || S.profil.status !== 'aktiv' || !navigator.onLine) return;
+    mitteilungenAbfragen(); meldungenAbfragen();
+    if (istAdmin()) leadsAbfragen(); else erfolgeAbfragen();
+    if (!alles) return;
+    try {
+      await ladeAlles();
+      if (NUR_LESEN.test(pfad().join('/')) && !istAmTippen()) { var y = window.scrollY; zeigen(); window.scrollTo(0, y); }
+    } catch (e) { /* beim nächsten Mal */ }
+  }
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { mitteilungenAbfragen(); meldungenAbfragen(); }
+    if (document.hidden) { wegSeit = Date.now(); return; }
+    auffrischen(wegSeit && Date.now() - wegSeit > 15 * 60000);
+    wegSeit = 0;
   });
+
+  /* Ohne Netz (Keller, Funkloch an der Haustür): Hinweis oben, die App bleibt bedienbar */
+  function netzHinweis() {
+    var el = document.getElementById('ak-offline');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'ak-offline'; el.className = 'ak-offline'; el.setAttribute('role', 'status');
+      el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.6a10 10 0 0 1 14 0M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"/></svg>' +
+        '<span>Keine Internetverbindung – du siehst den zuletzt geladenen Stand.</span>';
+      document.body.appendChild(el);
+    }
+    el.hidden = navigator.onLine;
+  }
+  window.addEventListener('offline', netzHinweis);
+  window.addEventListener('online', function () { netzHinweis(); auffrischen(true); toast('Wieder online – Daten sind aktualisiert.'); });
+  if (!navigator.onLine) netzHinweis();
 
 
   /* =======================================================================
@@ -2940,10 +2976,12 @@
     if (!S.profil) throw Object.assign(new Error('Dein Profil wurde nicht gefunden. Bitte wende dich an die Vertriebsleitung.'), { anzeigen: true });
     if (S.profil.status === 'aktiv') await ladeAlles();
     clearInterval(abfrage);
-    abfrage = setInterval(function () { meldungenAbfragen(); mitteilungenAbfragen(); }, 60000);
+    // Abfragen nur, solange die App sichtbar ist (spart Akku und Datenvolumen im Hintergrund)
+    var sichtbar = function (f) { return function () { if (!document.hidden && navigator.onLine) f(); }; };
+    abfrage = setInterval(sichtbar(function () { meldungenAbfragen(); mitteilungenAbfragen(); }), 60000);
     clearInterval(anmeldungAbschliessen.lead);
-    if (istAdmin()) anmeldungAbschliessen.lead = setInterval(leadsAbfragen, 20000);
-    else anmeldungAbschliessen.lead = setInterval(erfolgeAbfragen, 60000);
+    if (istAdmin()) anmeldungAbschliessen.lead = setInterval(sichtbar(leadsAbfragen), 20000);
+    else anmeldungAbschliessen.lead = setInterval(sichtbar(erfolgeAbfragen), 60000);
   }
 
   /* =======================================================================
