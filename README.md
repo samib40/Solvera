@@ -209,6 +209,24 @@ einmal: Eintrag in `erfolge`, Push an die Geräte des Partners, Meldung + Push a
 In der App erscheint beim Öffnen eine Feier-Ansicht (Konfetti, Fanfare, hochzählender Betrag).
 Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis auf der Übersicht.
 
+### Gebietsplanung (geplant, noch nicht gebaut)
+
+Wunsch der Vertriebsleitung: Admin-Menüpunkt „Gebietsplanung“ mit Karte. Gebiete à ca. 300
+Wohneinheiten, Start südlich von Karlsruhe, dann Richtung Süden bis Baden-Baden, danach kreisend
+um Karlsruhe. Namen wie im CRM: „<Ort> 0.1“, „<Ort> 0.2“ … Wenig Mehrfamilienhäuser, gute
+Häuserdichte, wenig Photovoltaik, routengünstig. Erst als Vorschlag in der Akademie, nach OK im CRM
+anlegen. Verteilung: für alle gleich fair, täglich je Partner ein Gebiet, möglichst im selben Ort.
+
+Erkenntnisse zum Horizon-CRM (aus dem Web-Frontend, Datei TerritoryPlanningPage-*.js):
+* Gebiete: `GET /api/territories/` – Felder u. a. `id, name, polygon` ([[lat,lng],…]), `assigned_user_ids`,
+  `progress.by_status`, `houses_import_status`. Es gibt bereits ~244 Gebiete (auslassen).
+* Anlegen: `POST /api/territories/create/` mit `{name, color, agency_id: 1, assigned_user_ids: [], start_date,
+  end_date: null, status: "aktiv", note, polygon: [[lat,lng],…]}` – das CRM importiert die Adressen selbst.
+* Zuweisen: `POST /api/territories/{id}/assign/` mit `{user_ids: [...]}`; Ändern: `PATCH /api/territories/{id}/update/`.
+* Datenquellen: OpenStreetMap (Geofabrik-Auszug Regierungsbezirk Karlsruhe bzw. Overpass) für Gebäude/
+  Gebäudetyp, Marktstammdatenregister für PV je PLZ/Ort. Im Cloud-Container war OSM am 06.12.
+  nicht erreichbar (Verbindung abgebrochen) – Umgebung mit voller Netzwerkfreigabe nutzen.
+
 ### Zusatzrechte für Partner (Team, Routen)
 
 `supabase/erweiterung-rechte.sql` einmal ausführen. Danach kann beim Partner (Admin → Partner →
