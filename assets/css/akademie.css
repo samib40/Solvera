@@ -869,3 +869,6 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
   font-size: .82rem; font-weight: 650; animation: ak-mehr-ein .25s ease-out;
 }
 .ak-offline svg { width: 17px; height: 17px; flex: none; color: var(--brass-light); }
+
+/* Lange Tagestabellen: erst die letzten 7 Tage, der Rest auf Knopfdruck */
+.ak-kurz:not(.ak-alle) tbody tr:nth-child(n+8) { display: none; }

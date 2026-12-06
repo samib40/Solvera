@@ -430,9 +430,9 @@ async function termineAbgleichen(token: string, vorhandeneLeads?: any[]) {
       const abstand = (new Date(b.scheduled_at).getTime() - new Date(a.scheduled_at).getTime()) / 60000;
       if (abstand < (Number(a.duration_minutes) || 60) && await einmalig(`ueberschneidung-${a.id}-${b.id}`)) {
         warnungen++;
-        const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
         await db('meldungen', { methode: 'POST', daten: { art: 'fahrzeit', text:
-          `Überschneidung ${a.assigned_to_name}, ${tag}: Termin ${a._o.zeit} Uhr (${ortVon(la)}) und ${b._o.zeit} Uhr (${ortVon(lb)}) liegen nur ${Math.max(0, Math.round(abstand))} Min. auseinander.` } });
+          `Überschneidung ${a.assigned_to_name}, ${tag}: Termin ${a._o.zeit} Uhr (${ortVon(la)}) und ${b._o.zeit} Uhr (${ortVon(lb)}) liegen nur ${Math.max(0, Math.round(abstand))} Minuten auseinander.` } });
       }
       const ka = la ? await koordinaten(la) : null, kb = lb ? await koordinaten(lb) : null;
       const schluessel = `${a.id}-${b.id}`;
@@ -445,9 +445,9 @@ async function termineAbgleichen(token: string, vorhandeneLeads?: any[]) {
         geprueft++;
         if (zeile.minuten > MAX_FAHRMINUTEN && await einmalig(`fahrt45-${schluessel}`)) {
           warnungen++;
-          const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+          const tag = new Date(a._o.datum + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
           await db('meldungen', { methode: 'POST', daten: { art: 'fahrzeit', text:
-            `Fahrzeit-Warnung ${a.assigned_to_name}, ${tag}: ${a._o.zeit} Uhr (${zeile.von_ort}) → ${b._o.zeit} Uhr (${zeile.bis_ort}) ca. ${zeile.minuten} Min. Fahrt – mehr als ${MAX_FAHRMINUTEN} Min.` } });
+            `Fahrzeit-Warnung ${a.assigned_to_name}, ${tag}: ${a._o.zeit} Uhr (${zeile.von_ort}) → ${b._o.zeit} Uhr (${zeile.bis_ort}) etwa ${zeile.minuten} Minuten Fahrt – mehr als ${MAX_FAHRMINUTEN} Minuten.` } });
         }
       }
       await db('termin_fahrten?on_conflict=schluessel', { methode: 'POST', daten: zeile, prefer: 'resolution=merge-duplicates' });

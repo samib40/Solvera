@@ -67,8 +67,8 @@
     if (!iso) return 'noch nie';
     var s = (Date.now() - new Date(iso).getTime()) / 1000;
     if (s < 60) return 'gerade eben';
-    if (s < 3600) return 'vor ' + Math.floor(s / 60) + ' Min.';
-    if (s < 86400) return 'vor ' + Math.floor(s / 3600) + ' Std.';
+    if (s < 3600) return 'vor ' + Math.floor(s / 60) + (Math.floor(s / 60) === 1 ? ' Minute' : ' Minuten');
+    if (s < 86400) return 'vor ' + Math.floor(s / 3600) + (Math.floor(s / 3600) === 1 ? ' Stunde' : ' Stunden');
     if (s < 86400 * 2) return 'gestern';
     if (s < 86400 * 30) return 'vor ' + Math.floor(s / 86400) + ' Tagen';
     return datum(iso);
@@ -210,39 +210,57 @@
   function ungeleseneMeldungen() { return S.meldungen.filter(function (m) { return !m.gelesen; }).length; }
 
   /* ---------- Daten laden ---------- */
+  /* Alle Daten gleichzeitig holen statt nacheinander (früher acht Runden hintereinander –
+     auf dem Handy je Runde 0,2–0,4 s). Pflicht sind Lektionen, Beiträge, Fortschritt,
+     Zusagen und beim Admin die Profile; alles andere darf fehlen, ohne dass die
+     Akademie stehen bleibt. */
+  function weich(f) {
+    return Promise.resolve().then(f).then(function (w) { return { ok: true, w: w }; }, function (e) { return { ok: false, e: e }; });
+  }
   async function ladeAlles() {
-    var r = await Promise.all([D.lektionen(), D.beitraege(), D.fortschritt(), D.zusagen()]);
+    var admin = istAdmin(), team = !admin && (darf('team') || darf('routen'));
+    var grundP = Promise.all([D.lektionen(), D.beitraege(), D.fortschritt(), D.zusagen()]);
+    var profileP = admin ? Promise.all([D.alleProfile(), D.meldungen()]) : null;
+    var teamP = team ? weich(function () { return D.teamProfile(); }) : null;
+    var erwP = weich(function () { return Promise.all([D.berichte(), D.bewertungen(), D.mitteilungen(), D.gelesen()]); });
+    var crmP = weich(function () { return D.crmZahlen(); });
+    var tuerP = weich(function () { return D.tueren(); });
+    var crmAdminP = admin ? weich(function () { return Promise.all([D.crmAbgleiche(), D.einstellung('crm_storno')]); }) : null;
+    var erfP = weich(function () { return D.erfolge(); });
+    var abrP = weich(function () { return D.abrechnungen(); });
+    // unbehandelte Ablehnungen vermeiden, falls die Pflichtdaten zuerst scheitern
+    if (profileP) profileP.catch(function () {});
+
+    var r = await grundP;
     S.lektionen = r[0] || []; S.beitraege = r[1] || []; S.alleF = r[2] || []; S.zusagen = r[3] || [];
     S.meinF = {};
     S.alleF.forEach(function (f) { if (f.nutzer_id === S.profil.id) S.meinF[f.inhalt_id] = f; });
-    if (istAdmin()) {
-      var a = await Promise.all([D.alleProfile(), D.meldungen()]);
+    if (admin) {
+      var a = await profileP;
       S.profile = a[0] || []; S.meldungen = a[1] || [];
-    } else if (darf('team') || darf('routen')) {
-      try { S.profile = await D.teamProfile() || []; } catch (e0) { S.profile = []; }
+    } else if (team) {
+      var t = await teamP; S.profile = t.ok ? t.w || [] : [];
     }
     /* Dashboard und Mitteilungen: fehlen die Tabellen noch (Erweiterung nicht
        eingespielt), läuft der Rest der Akademie trotzdem weiter. */
-    try {
-      var e = await Promise.all([D.berichte(), D.bewertungen(), D.mitteilungen(), D.gelesen()]);
-      S.berichte = e[0] || []; S.bewertungen = e[1] || []; S.mitteilungen = e[2] || []; S.gelesen = e[3] || [];
+    var e = await erwP;
+    if (e.ok) {
+      S.berichte = e.w[0] || []; S.bewertungen = e.w[1] || []; S.mitteilungen = e.w[2] || []; S.gelesen = e.w[3] || [];
       S.erweiterungFehlt = false;
-    } catch (err) {
-      console.warn('Dashboard/Mitteilungen nicht verfügbar:', err);
+    } else {
+      console.warn('Dashboard/Mitteilungen nicht verfügbar:', e.e);
       S.erweiterungFehlt = true;
     }
-    try {
-      S.crmZahlen = await D.crmZahlen() || [];
-      try { S.tueren = await D.tueren() || []; } catch (e2) { S.tueren = []; }
-      if (istAdmin()) {
-        var c = await Promise.all([D.crmAbgleiche(), D.einstellung('crm_storno')]);
-        S.crmAbgleiche = c[0] || []; S.crmRegeln = (c[1] && c[1].regeln) || [];
-      }
+    var c = await crmP, tu = await tuerP, ca = crmAdminP ? await crmAdminP : { ok: true, w: null };
+    if (c.ok && ca.ok) {
+      S.crmZahlen = c.w || [];
+      S.tueren = tu.ok ? tu.w || [] : [];
+      if (admin) { S.crmAbgleiche = ca.w[0] || []; S.crmRegeln = (ca.w[1] && ca.w[1].regeln) || []; }
       S.crmFehlt = false;
-    } catch (err) { S.crmZahlen = []; S.crmFehlt = true; }
-    try { S.erfolge = await D.erfolge() || []; } catch (err) { S.erfolge = []; }
-    try { S.abrechnungen = await D.abrechnungen() || []; S.abrFehlt = false; }
-    catch (err) { S.abrechnungen = []; S.abrFehlt = true; }
+    } else { S.crmZahlen = []; S.tueren = tu.ok ? tu.w || [] : []; S.crmFehlt = true; }
+    var er = await erfP; S.erfolge = er.ok ? er.w || [] : [];
+    var ab = await abrP;
+    if (ab.ok) { S.abrechnungen = ab.w || []; S.abrFehlt = false; } else { S.abrechnungen = []; S.abrFehlt = true; }
     S.geladen = true;
   }
 
@@ -394,7 +412,7 @@
     var rechts = erledigt ? 'Erledigt' : !hatVideo(l) ? 'Video folgt' : f ? f.prozent + ' %' : '';
     var inhalt = sym + '<div class="txt"><strong>' + esc(l.titel) + '</strong><p>' + esc(l.beschreibung) + '</p>' +
       '<div class="meta">' + (hatVideo(l) ? '<span>Video</span>' : '<span>Video folgt</span>') +
-      (l.dauer_min ? '<span>' + l.dauer_min + ' Min.</span>' : '') +
+      (l.dauer_min ? '<span>' + l.dauer_min + ' Minuten</span>' : '') +
       (!l.veroeffentlicht ? '<span class="ak-tag warn">Entwurf</span>' : '') + '</div></div>' +
       '<div class="rechts">' + rechts + '</div>';
     return offen ? '<a class="ak-eintrag" href="#/lektion/' + esc(l.id) + '">' + inhalt + '</a>'
@@ -453,7 +471,7 @@
   function pwFeld(id, label, extra) {
     return '<div class="field"><label for="' + id + '">' + label + '</label><div class="ak-pw">' +
       '<input class="input" id="' + id + '" name="' + id + '" type="password" ' + (extra || '') + '>' +
-      '<button type="button" data-aktion="pw-zeigen" aria-label="Passwort anzeigen">Zeigen</button></div></div>';
+      '<button type="button" data-aktion="pw-zeigen" aria-label="Passwort zeigen" aria-pressed="false">Zeigen</button></div></div>';
   }
 
   function vAnmelden(hinweis) {
@@ -661,7 +679,7 @@
       '<div class="ak-feier-betrag" data-ziel="' + Number(e.betrag) + '">' + euro(0) + '</div><p>verdient.</p>' +
       '<div class="ak-feier-details"><span><b>' + e.leads + '</b> ' + (dt.team_leads ? 'eigene Leads' : 'qualifizierte Leads') + '</span><span>× ' + euro(nl * 1.19) + ' brutto</span>' +
       (dt.team_leads ? '<span><b>' + dt.team_leads + '</b> Team-Leads</span><span>× ' + euro(nt * 1.19) + ' brutto</span>' : '') + '</div>' +
-      '<button class="btn ak-feier-knopf" type="button">Weiter so 🔥</button><small>' + nl + ' € netto je qualifiziertem Lead' + (dt.team_leads ? ' + ' + nt + ' € je Team-Lead' : '') + ' zzgl. 19 % MwSt., Woche ab Montag</small></div>';
+      '<button class="btn ak-feier-knopf" type="button">Weiter so 🔥</button><small>' + nl + ' € netto je qualifiziertem Lead' + (dt.team_leads ? ' + ' + nt + ' € je Team-Lead' : '') + ' zuzüglich 19 % Mehrwertsteuer, Woche ab Montag</small></div>';
     document.body.appendChild(h);
     konfetti(h); fanfare();
     var el = h.querySelector('.ak-feier-betrag'), ziel = Number(e.betrag), t0 = performance.now();
@@ -702,7 +720,7 @@
     var anleitung = istIos()
       ? '<ol class="ak-app-schritte"><li>Unten in Safari auf <b>Teilen</b> tippen (Quadrat mit Pfeil nach oben)</li><li><b>„Zum Home-Bildschirm“</b> wählen</li><li>Oben rechts <b>„Hinzufügen“</b> tippen</li></ol>'
       : installAufforderung ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="app-installieren">' + ico('plus') + 'App installieren</button>'
-      : '<ol class="ak-app-schritte"><li>Im Browser-Menü (⋮ oben rechts) <b>„App installieren“</b> bzw. <b>„Zum Startbildschirm hinzufügen“</b> wählen</li><li>Bestätigen – fertig</li></ol>';
+      : '<ol class="ak-app-schritte"><li>Im Browser-Menü (⋮ oben rechts) <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b> wählen</li><li>Bestätigen – fertig</li></ol>';
     return '<section class="ak-karte ak-app"><img src="assets/img/akademie-app-192.png" alt="" width="56" height="56"><div class="txt">' +
       '<h2>Akademie als App</h2><p>Mit eigenem Symbol auf dem Home-Bildschirm, startet im Vollbild – ohne App Store.' +
       (istIos() ? ' In der App einmal neu anmelden.' : '') + '</p>' + anleitung + '</div>' +
@@ -821,7 +839,7 @@
       .sort(function (a, b) { return b.letzte.localeCompare(a.letzte); });
     var zustand = function (t) {
       var m = (Date.now() - new Date(t.letzte).getTime()) / 60000;
-      return m < 20 ? ['ok', 'aktiv'] : m < 120 ? ['warn', 'Pause seit ' + Math.round(m) + ' Min.'] : ['err', 'Feierabend?'];
+      return m < 20 ? ['ok', 'aktiv'] : m < 120 ? ['warn', 'Pause seit ' + Math.round(m) + ' Minuten'] : ['err', 'Feierabend?'];
     };
 
     setzen('<section class="ak-hallo"><span class="eyebrow">Leitstand</span><h1>' + gruss + ', ' + esc(S.profil.vorname || name(S.profil)) + '</h1>' +
@@ -999,7 +1017,7 @@
       '</div></div>' +
       '<div class="ak-spalte"><section class="ak-karte"><h2>Das lernst du</h2>' + (lernpunkte(l.inhalt) || '<p class="ak-leer">–</p>') +
       '<div class="ak-info-liste mt-24"><div><dt>Stufe</dt><dd>' + stufe.name + '</dd></div>' +
-      (l.dauer_min ? '<div><dt>Dauer</dt><dd>ca. ' + l.dauer_min + ' Min.</dd></div>' : '') + '</div>' +
+      (l.dauer_min ? '<div><dt>Dauer</dt><dd>etwa ' + l.dauer_min + ' Minuten</dd></div>' : '') + '</div>' +
       (istAdmin() ? '<a class="btn btn-ghost btn-sm mt-24" href="#/admin/lektion/' + esc(l.id) + '">' + ico('stift') + 'Bearbeiten</a>' : '') +
       '</section></div></div>');
     playerStarten(l, 'lektion');
@@ -1098,7 +1116,7 @@
       '<div class="ak-kennzahlen">' +
       '<div class="ak-kennzahl"><div class="v">' + aktive.length + '</div><div class="k">aktive Partner</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + wartend.length + '</div><div class="k">warten auf Freischaltung</div></div>' +
-      '<div class="ak-kennzahl"><div class="v">' + schnitt + ' %</div><div class="k">Ø Ausbildungsstand</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + schnitt + ' %</div><div class="k">Durchschnittlicher Ausbildungsstand</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + abschluesse + '</div><div class="k">Abschlüsse in 7 Tagen</div></div></div>';
 
     if (wartend.length) {
@@ -1237,7 +1255,7 @@
       var ls = S.lektionen.filter(function (l) { return l.stufe === s.id; }).sort(function (a, b) { return a.reihenfolge - b.reihenfolge; });
       html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Lektionen · ' + s.name + '</h2>' +
         '<a href="#/admin/lektion/neu?stufe=' + s.id + '">+ Neue Lektion</a></div>' +
-        (ls.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Nr.</th><th>Titel</th><th>Video</th><th>Abgeschlossen von</th><th></th></tr></thead><tbody>' +
+        (ls.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Nummer</th><th>Titel</th><th>Video</th><th>Abgeschlossen von</th><th></th></tr></thead><tbody>' +
           ls.map(function (l) {
             var info = V.erkennen(l.video_url);
             return '<tr><td class="zahlen">' + l.reihenfolge + '</td><td><strong>' + esc(l.titel) + '</strong>' + (!l.veroeffentlicht ? ' <span class="ak-tag warn">Entwurf</span>' : '') + '</td>' +
@@ -1346,7 +1364,7 @@
       '<div class="field"><label for="text">Text</label><textarea class="textarea" id="text" name="text">' + esc(b.text) + '</textarea></div>' +
       '<div data-nur="woche ansage" class="ak-formular">' + videoFeld(b.video_url) + '</div>' +
       '<div class="zeile3" data-nur="termin"><div class="field" style="grid-column:span 2"><label for="termin_am">Datum und Uhrzeit</label><input class="input" id="termin_am" name="termin_am" type="datetime-local" value="' + esc(fuerEingabe(b.termin_am)) + '"></div>' +
-      feld('termin_dauer_min', 'Dauer (Min.)', 'number', 'min="5" value="' + esc(b.termin_dauer_min || 60) + '"') + '</div>' +
+      feld('termin_dauer_min', 'Dauer in Minuten', 'number', 'min="5" value="' + esc(b.termin_dauer_min || 60) + '"') + '</div>' +
       '<div class="field" data-nur="termin"><label for="meeting_link">Link zum Meeting (Teams, Zoom …)</label><input class="input" id="meeting_link" name="meeting_link" type="url" placeholder="https://teams.microsoft.com/l/meetup-join/…" value="' + esc(b.meeting_link) + '"></div>' +
       '<label class="ak-schalter"><input type="checkbox" name="angeheftet"' + (b.angeheftet ? ' checked' : '') + '> Oben anheften</label>' +
       '<label class="ak-schalter"><input type="checkbox" name="veroeffentlicht"' + (b.veroeffentlicht ? ' checked' : '') + '> Veröffentlicht (für Partner sichtbar)</label>' +
@@ -1408,7 +1426,7 @@
   }
   function tagText(iso, lang) {
     var d = new Date(iso + 'T12:00:00');
-    return d.toLocaleDateString('de-DE', lang ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: '2-digit', month: '2-digit' });
+    return d.toLocaleDateString('de-DE', lang ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'long', day: '2-digit', month: '2-digit' });
   }
 
   function zeitraum(liste, art) {
@@ -1439,12 +1457,12 @@
     var t30 = summeTueren(letzteTage(tuerenVon(id), 30));
     if (t30.tage) {
       w.disziplin = begrenzt(t30.jeTag / ZIELE.tuerenProTag * 80);
-      info.disziplin = 'Ø ' + fmt(t30.jeTag) + ' Türen pro Arbeitstag (' + fmt(t30.tueren) + ' an ' + t30.tage + ' Tagen, letzte 30 Tage) · Ziel ' + fmt(ZIELE.tuerenProTag);
+      info.disziplin = 'Im Schnitt ' + fmt(t30.jeTag) + ' Türen pro Arbeitstag (' + fmt(t30.tueren) + ' an ' + t30.tage + ' Tagen, letzte 30 Tage) · Ziel ' + fmt(ZIELE.tuerenProTag);
     } else { w.disziplin = null; info.disziplin = 'Noch keine Türen aus der Gebietsplanung'; }
 
     if (c30.tage) {
       w.leads = begrenzt(c30.jeTag / ZIELE.leadsProTag * 80);
-      info.leads = 'Ø ' + String(c30.jeTag).replace('.', ',') + ' Leads pro Arbeitstag (' + fmt(c30.leads) + ' an ' + c30.tage + ' Tagen, letzte 30 Tage) · Ziel ' + ZIELE.leadsProTag;
+      info.leads = 'Im Schnitt ' + String(c30.jeTag).replace('.', ',') + ' Leads pro Arbeitstag (' + fmt(c30.leads) + ' an ' + c30.tage + ' Tagen, letzte 30 Tage) · Ziel ' + ZIELE.leadsProTag;
     } else { w.leads = null; info.leads = 'Keine Leads in den letzten 30 Tagen'; }
 
     /* Einwandbehandlung: Leads (alle, auch Storno) je 100 Türen – nur an Tagen
@@ -1715,14 +1733,15 @@
     t30.forEach(function (t) { tage[t.datum] = tage[t.datum] || {}; tage[t.datum].t = t; });
     var daten = Object.keys(tage).sort().reverse();
     if (!daten.length) return '<p class="ak-leer">Keine Daten in den letzten 30 Tagen.</p>';
-    return '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Tag</th><th>Türen</th><th>Nicht angetr.</th><th>Leads</th><th>Leads/100 Türen</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th></tr></thead><tbody>' +
+    var mehr = daten.length > 7 ? '<p class="mt-16"><button class="btn btn-ghost btn-sm" type="button" data-aktion="tabelle-alle" data-text="Alle ' + daten.length + ' Tage anzeigen">Alle ' + daten.length + ' Tage anzeigen</button></p>' : '';
+    return '<div class="ak-tabelle-rahmen ak-kurz"><table class="ak-tabelle"><thead><tr><th>Tag</th><th>Türen</th><th>Nicht angetroffen</th><th>Leads</th><th>Leads pro 100 Türen</th><th>Qualifiziert</th><th>Neu oder in Bearbeitung</th><th>Nicht qualifiziert</th><th>Stornoquote</th></tr></thead><tbody>' +
       daten.map(function (d) {
         var c = tage[d].c || { leads: 0, quali: 0, offen: 0, nicht: 0, stornos: 0 }, t = tage[d].t;
         return '<tr><td class="nowrap">' + esc(tagText(d)) + '</td><td class="zahlen">' + (t ? fmt(t.tueren) : '–') + '</td><td class="zahlen">' + (t ? fmt(t.nichtAn) : '–') +
           '</td><td class="zahlen"><b>' + fmt(c.leads) + '</b></td><td class="zahlen">' + (t && t.tueren ? String(Math.round(c.leads / t.tueren * 1000) / 10).replace('.', ',') : '–') +
           '</td><td class="zahlen">' + fmt(c.quali) + '</td><td class="zahlen">' + fmt(c.offen) + '</td><td class="zahlen">' + fmt(c.nicht) +
           '</td><td class="zahlen">' + (c.leads ? prozent(c.stornos / c.leads * 100) : '–') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+      }).join('') + '</tbody></table></div>' + mehr;
   }
 
 
@@ -1740,7 +1759,7 @@
     setzen((adminSicht ? '<a class="ak-zurueck" href="#/admin/team">' + ico('links') + 'Team-Übersicht</a>' : '') +
       '<div class="ak-kopf"><div><span class="eyebrow">' + (adminSicht ? 'Leistung' : 'Dein Dashboard') + '</span><h1>' + (adminSicht ? esc(name(p)) : 'Deine Leistung') + '</h1>' +
       '<p>' + (c90.leads ? fmt(c90.leads) + ' Leads in den letzten 90 Tagen an ' + fmt(c90.tage) + ' Arbeitstagen · Stornoquote ' + prozent(c90.quote) : 'Noch keine Leads zugeordnet.') +
-      (function () { var t = summeTueren(letzteTage(tuerenVon(p.id), 30)); return t.tage ? ' · Ø ' + fmt(t.jeTag) + ' Türen pro Tag' : ''; })() +
+      (function () { var t = summeTueren(letzteTage(tuerenVon(p.id), 30)); return t.tage ? ' · im Schnitt ' + fmt(t.jeTag) + ' Türen pro Tag' : ''; })() +
       (stand ? ' · Stand ' + datum(stand, true) : '') + '</p></div>' +
       (adminSicht ? '<div class="ak-knoepfe" style="margin:0"><a class="btn btn-primary btn-sm" href="#/admin/bewertung/' + esc(p.id) + '">' + ico('stift') + 'Notizen bearbeiten</a>' +
         '<a class="btn btn-ghost btn-sm" href="#/admin/partner/' + esc(p.id) + '">Ausbildung ansehen</a></div>' : '') + '</div>' +
@@ -1809,7 +1828,7 @@
       [['leads', 'Leads'], ['tueren', 'Türen'], ['quali', 'Qualifiziert'], ['quote', 'Stornoquote (niedrigste zuerst)'], ['ovr', 'Gesamtwert']].map(function (x) {
         return '<option value="' + x[0] + '"' + (team.sort === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
       }).join('') + '</select></div>' +
-      (zeilen.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>#</th><th>Partner</th><th>Wert</th><th>Türen</th><th>Nicht angetr.</th><th>Leads</th><th>Qualifiziert</th><th>Neu / in Bearb.</th><th>Nicht qualifiziert</th><th>Stornoquote</th><th>Arbeitstage</th><th>Letzter Lead</th></tr></thead><tbody>' +
+      (zeilen.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Platz</th><th>Partner</th><th>Wert</th><th>Türen</th><th>Nicht angetroffen</th><th>Leads</th><th>Qualifiziert</th><th>Neu oder in Bearbeitung</th><th>Nicht qualifiziert</th><th>Stornoquote</th><th>Arbeitstage</th><th>Letzter Lead</th></tr></thead><tbody>' +
         zeilen.map(function (z, i) {
           return (istAdmin() ? '<tr class="klickbar" data-aktion="leistung" data-id="' + esc(z.p.id) + '" tabindex="0">' : '<tr>') + '<td class="zahlen">' + (i + 1) + '</td>' +
             '<td class="name"><strong>' + esc(name(z.p)) + '</strong><small>' + esc(z.p.region || '') + '</small></td>' +
@@ -2189,7 +2208,7 @@
 
     if (warn.length) {
       html += '<section class="ak-karte ak-cc-warnung"><h2>' + ico('auto') + 'Fahrzeit über ' + MAX_FAHRT + ' Minuten</h2><ul>' + warn.map(function (f) {
-        return '<li><strong>' + esc(f.berater) + '</strong>: ' + esc(f.von_zeit) + ' Uhr (' + esc(f.von_ort) + ') → ' + esc(f.bis_zeit) + ' Uhr (' + esc(f.bis_ort) + ') <b>ca. ' + f.minuten + ' Min.</b></li>';
+        return '<li><strong>' + esc(f.berater) + '</strong>: ' + esc(f.von_zeit) + ' Uhr (' + esc(f.von_ort) + ') → ' + esc(f.bis_zeit) + ' Uhr (' + esc(f.bis_ort) + ') <b>etwa ' + f.minuten + ' Minuten</b></li>';
       }).join('') + '</ul></section>';
     }
 
@@ -2216,12 +2235,12 @@
       berater.map(function (b) { return '<th>' + esc(b) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       tage.map(function (d) {
         return '<tr' + (d === tag ? ' class="ak-cc-aktiv"' : '') + '><td class="nowrap"><button type="button" class="ak-link" data-aktion="cc-tag" data-wert="=' + d + '">' +
-          esc(new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' })) + '</button></td>' +
+          esc(new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' })) + '</button></td>' +
           berater.map(function (b) {
             var l = termine.filter(function (t) { return t.datum === d && klein2(t.berater) === klein2(b); });
             return '<td>' + (l.length ? l.map(function (t, k) {
               var f = k > 0 ? CC.fahrten.filter(function (x) { return x.datum === d && klein2(x.berater) === klein2(b) && x.bis_zeit === t.zeit; })[0] : null;
-              return (f && f.minuten != null ? '<span class="ak-cc-fahrt' + (f.minuten > MAX_FAHRT ? ' zu-weit' : '') + '">' + ico('auto') + f.minuten + ' Min.</span>' : '') +
+              return (f && f.minuten != null ? '<span class="ak-cc-fahrt' + (f.minuten > MAX_FAHRT ? ' zu-weit' : '') + '">' + ico('auto') + f.minuten + ' Minuten</span>' : '') +
                 '<div class="ak-cc-termin' + (t.status === 'abgesagt' ? ' abgesagt' : '') + '"><b>' + esc(t.zeit) + '</b> ' + esc(t.ort || t.plz || '') + '<small>' + esc(t.art || '') + (t.status === 'abgesagt' ? ' · abgesagt' : '') + '</small></div>';
             }).join('') : '<span class="muted">–</span>') + '</td>';
           }).join('') + '</tr>';
@@ -2230,7 +2249,7 @@
     html += '<section class="ak-karte mt-24"><h2>Einstellungen</h2><form class="ak-formular mt-16" data-form="cc-berater" novalidate>' +
       '<div class="field"><label for="cc-berater">Berater im Callcenter (ein Name je Zeile, genau wie im CRM)</label><textarea class="textarea" id="cc-berater" name="berater" style="min-height:110px">' +
       esc(berater.join('\n')) + '</textarea></div><p class="hilfe">Die Akademie prüft stündlich die Fahrzeiten zwischen den Terminen dieser Berater (Warnung ab ' + MAX_FAHRT +
-      ' Min. Fahrt oder bei Überschneidungen) und erinnert ab 18 Uhr an alle Termine für morgen, die noch nicht als „an Verkauf übertragen“ abgehakt sind.</p>' +
+      ' Minuten Fahrt oder bei Überschneidungen) und erinnert ab 18 Uhr an alle Termine für morgen, die noch nicht als „an Verkauf übertragen“ abgehakt sind.</p>' +
       '<div class="form-msg err" role="alert"></div><div><button class="btn btn-primary btn-sm" type="submit">Speichern</button></div></form></section>';
     setzen(html);
   }
@@ -2316,8 +2335,8 @@
     var dauer = Math.round((new Date(letzte.zeit) - new Date(erste.zeit)) / 60000);
     html += '<div class="ak-kennzahlen">' +
       '<div class="ak-kennzahl"><div class="v">' + fmt(punkte.length) + '</div><div class="k">Häuser angeklickt</div></div>' +
-      '<div class="ak-kennzahl"><div class="v">' + uhr(erste.zeit) + '–' + uhr(letzte.zeit) + '</div><div class="k">erster bis letzter Klick (' + Math.floor(dauer / 60) + ' Std. ' + (dauer % 60) + ' Min.)</div></div>' +
-      '<div class="ak-kennzahl"><div class="v">' + String(Math.round(strecke * 10) / 10).replace('.', ',') + ' km</div><div class="k">Strecke von Haus zu Haus (Luftlinie)</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + uhr(erste.zeit) + '–' + uhr(letzte.zeit) + '</div><div class="k">erster bis letzter Klick (' + Math.floor(dauer / 60) + ' Stunden ' + (dauer % 60) + ' Minuten)</div></div>' +
+      '<div class="ak-kennzahl"><div class="v">' + String(Math.round(strecke * 10) / 10).replace('.', ',') + '</div><div class="k">Kilometer von Haus zu Haus (Luftlinie)</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + (zaehl.niemand_erreicht || 0) + '</div><div class="k">nicht angetroffen</div></div></div>' +
       '<section class="ak-karte ak-rt-karte-rahmen"><div class="ak-legende">' + Object.keys(ROUTE_STATUS).map(function (k) {
         return '<span><i class="ak-farbe" style="background:' + ROUTE_STATUS[k][1] + '"></i>' + ROUTE_STATUS[k][0] + (zaehl[k] ? ' (' + zaehl[k] + ')' : '') + '</span>';
@@ -2328,7 +2347,7 @@
     var pausen = [];
     for (var j = 1; j < punkte.length; j++) {
       var m = (new Date(punkte[j].zeit) - new Date(punkte[j - 1].zeit)) / 60000;
-      if (m >= 30) pausen.push(uhr(punkte[j - 1].zeit) + '–' + uhr(punkte[j].zeit) + ' (' + Math.round(m) + ' Min.)');
+      if (m >= 30) pausen.push(uhr(punkte[j - 1].zeit) + '–' + uhr(punkte[j].zeit) + ' (' + Math.round(m) + ' Minuten)');
     }
     var stunden = {};
     punkte.forEach(function (x) { var h2 = new Date(x.zeit).getHours(); stunden[h2] = (stunden[h2] || 0) + 1; });
@@ -3196,6 +3215,13 @@
       var zeigen = i.type === 'password';
       i.type = zeigen ? 'text' : 'password';
       el.textContent = zeigen ? 'Verbergen' : 'Zeigen';
+      el.setAttribute('aria-label', zeigen ? 'Passwort verbergen' : 'Passwort zeigen');
+      el.setAttribute('aria-pressed', String(zeigen));
+    },
+    'tabelle-alle': function (el) {
+      var r = el.closest('section').querySelector('.ak-kurz');
+      var alle = r.classList.toggle('ak-alle');
+      el.textContent = alle ? 'Weniger anzeigen' : el.getAttribute('data-text');
     },
     'demo-login': async function (el) {
       await D.anmelden(el.getAttribute('data-wer') + '@demo.de', 'demo1234');
