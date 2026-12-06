@@ -257,7 +257,9 @@ und erst das Go legt die Gebiete des Tages im Horizon CRM an und weist sie zu.
 * **Tagesplan:** erster Tag, Zahl der Arbeitstage (Mo–Fr, optional Samstag) und Partner wählen.
   Jeden Tag bekommt jeder Partner ein Gebiet; die Gebiete eines Tages kommen möglichst aus
   demselben Ort und haben ähnliche Noten (Spalte „Spanne“). Das beste Gebiet des Tages geht an
-  den Partner mit der bisher niedrigsten Notensumme, so gleicht es sich über die Tage aus.
+  den Partner mit den meisten qualifizierten Leads der letzten 30 Tage (bei Gleichstand 90 Tage),
+  das zweitbeste an den zweiten usw. Partner, die nicht mitplanen (Haken weg, z. B. Leonard aus
+  Mainz mit eigenem System), werden dauerhaft unter `einstellungen.gebietsplan_partner` gemerkt.
   Feiertage werden nicht berücksichtigt.
 * **Bestehende CRM-Gebiete löschen:** Knopf „Alle … Gebiete im CRM endgültig löschen“ (Wunsch
   der Vertriebsleitung für einen Neustart). Rückfrage plus Eintippen von „ALLE LÖSCHEN“; gelöscht

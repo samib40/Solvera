@@ -2291,8 +2291,10 @@
       var r = await Promise.all([
         fetch('assets/data/gebietsplanung.json?v=' + GP_VERSION).then(function (x) { if (!x.ok) throw new Error('Datei fehlt'); return x.json(); }),
         D.crmAufrufen('gebiete_karte').catch(function (e) { return { ok: false, meldung: e && e.message }; }),
-        D.einstellung('gebietsplan').catch(function () { return null; })
+        D.einstellung('gebietsplan').catch(function () { return null; }),
+        D.einstellung('gebietsplan_partner').catch(function () { return null; })
       ]);
+      GP.aus = (r[3] && r[3].aus) || {}; GP.ausGrund = (r[3] && r[3].grund) || {};
       GP.daten = r[0];
       GP.crm = r[1] && r[1].ok ? r[1] : { gebiete: [], nutzer: [], fehlt: true, meldung: (r[1] && r[1].meldung) || '' };
       GP.gespeichert = r[2];
@@ -2389,6 +2391,14 @@
       });
   }
   function gpAktivePartner() { return gpPartner().filter(function (p) { return !GP.aus[p.id]; }); }
+  /* Qualifizierte Leads der letzten 30 Tage (bei Gleichstand 90 Tage) – wer am meisten
+     qualifiziert, bekommt am Tag das etwas bessere Gebiet */
+  function gpQuali(id, tage) { return summeCrm(letzteTage(crmVon(id), tage || 30)).quali; }
+  function gpRangfolge(partner) {
+    return partner.slice().sort(function (a, b) {
+      return gpQuali(b.id) - gpQuali(a.id) || gpQuali(b.id, 90) - gpQuali(a.id, 90) || a.i - b.i;
+    });
+  }
 
   /* Festgelegter Plan (einstellungen.gebietsplan, version 2): Tage mit Status offen /
      freigegeben / uebersprungen. Abends um 18 Uhr fragt der Server per Push nach dem
@@ -2420,8 +2430,8 @@
 
   /* Tagesplan: jeden Tag bekommt jeder Partner ein Gebiet. Die Gebiete eines
      Tages kommen möglichst aus demselben Ort und sind ähnlich gut (kleinste
-     Spannweite der Noten); das beste geht an den Partner mit der bisher
-     niedrigsten Notensumme – so gleicht es sich über die Tage aus. */
+     Spannweite der Noten). Ist eins trotzdem etwas besser, bekommt es der Partner
+     mit den meisten qualifizierten Leads (letzte 30 Tage), das nächste der zweite usw. */
   function gpPlanen() {
     var partner = gpAktivePartner(), P = partner.length;
     var schlange = GP.daten.gebiete.filter(function (k) { return k.status === 'frei'; });
@@ -2475,7 +2485,7 @@
       }
       schlange = schlange.filter(function (k) { return wahl.indexOf(k) === -1; });
       var g2 = wahl.slice().sort(function (a, b) { return b.s - a.s; });
-      var ps = partner.slice().sort(function (a, b) { return summe[a.id] - summe[b.id] || a.i - b.i; });
+      var ps = gpRangfolge(partner);   // bestes Gebiet → meiste qualifizierte Leads
       var zuw = g2.map(function (k, j) { return { p: ps[j], k: k }; });
       zuw.forEach(function (z) { summe[z.p.id] += z.k.s; z.k.plan = { tag: tag, p: z.p }; });
       zuw.sort(function (a, b) { return a.p.i - b.p.i; });
@@ -2488,19 +2498,19 @@
     var t = Math.max(0, Math.min(1, (s - 35) / 50));
     return 'hsl(' + Math.round(t * 120) + ', 68%, 42%)';
   }
-  function gpFahrt(k) { return k.f != null ? Math.round(k.f) + ' Min.' : '–'; }
+  function gpFahrt(k) { return k.f != null ? Math.round(k.f) + ' Minuten' : '–'; }
   function gpProzent(x) { return Math.round(x * 100) + ' %'; }
   function gpKomma(x) { return String(x).replace('.', ','); }
   function gpTagKurz(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }); }
 
   function gpInfo(k) {
     return '<strong>' + esc(k.name || k.ortName) + '</strong>' + (k.status === 'schwach' ? ' <em>(nicht empfohlen)</em>' : '') +
-      '<br>' + esc(k.g) + (k.plz ? ' · PLZ ' + esc(k.plz) : '') +
-      '<br>' + k.h + ' Häuser, ca. ' + k.we + ' Wohneinheiten' +
-      '<br>Mehrfamilienhäuser: ' + gpProzent(k.mfh) + ' der WE' +
-      '<br>Häuserdichte: ' + gpKomma(k.d) + ' Häuser/ha' +
-      '<br>Photovoltaik (PLZ): ' + gpProzent(k.pv) + ' der Häuser' + (k.opv ? ' · ' + k.opv + ' in OSM' : '') +
-      '<br>Laufweg: ca. ' + gpKomma(k.km) + ' km' +
+      '<br>' + esc(k.g) + (k.plz ? ' · Postleitzahl ' + esc(k.plz) : '') +
+      '<br>' + k.h + ' Häuser, etwa ' + k.we + ' Wohnungen' +
+      '<br>Mehrfamilienhäuser: ' + gpProzent(k.mfh) + ' der Wohnungen' +
+      '<br>Häuserdichte: ' + gpKomma(k.d) + ' Häuser pro Hektar' +
+      '<br>Häuser mit Photovoltaik (im Postleitzahlgebiet): ' + gpProzent(k.pv) + (k.opv ? ' · ' + k.opv + ' Anlagen auf der Karte eingetragen' : '') +
+      '<br>Laufweg: etwa ' + gpKomma(k.km) + ' Kilometer' +
       '<br>Fahrzeit ab Karlsruhe: ' + gpFahrt(k) +
       '<br><b>Note ' + k.s + '</b>' + (k.belegt > 0 ? ' · ' + gpProzent(k.belegt) + ' schon im CRM' : '') +
       (k.plan ? '<br>Plan: ' + esc(gpTagKurz(k.plan.tag)) + ' · ' + esc(k.plan.p.name) : '');
@@ -2531,7 +2541,7 @@
       '<div class="ak-kennzahl"><div class="v">' + fmt(frei.length) + '</div><div class="k">empfohlene neue Gebiete</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + fmt(GP.crm.gebiete.length) + '</div><div class="k">Gebiete schon im CRM (' + fmt(imCrm) + ' Vorschläge ausgelassen)</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + geplant.length + '</div><div class="k">im Tagesplan (' + GP.plan.length + ' Tage × ' + aktiv.length + ' Partner)</div></div>' +
-      '<div class="ak-kennzahl"><div class="v">' + (schnitt || '–') + '</div><div class="k">Ø Note im Plan (0–100)</div></div></div>';
+      '<div class="ak-kennzahl"><div class="v">' + (schnitt || '–') + '</div><div class="k">Durchschnittliche Note im Plan (0 bis 100)</div></div></div>';
 
     // Nächster Tag: Go oder überspringen
     var fest = gpFest(), naechster = gpNaechsterTag(), spaeter = null;
@@ -2573,7 +2583,7 @@
       '<label class="ak-gp-haken"><input type="checkbox" data-gp="samstag"' + (GP.samstag ? ' checked' : '') + '> Samstag mitplanen</label></div>' +
       '<p class="small mt-16"><strong>Partner:</strong></p><div class="ak-gp-partner">' + (partner.length ? partner.map(function (p) {
         return '<label class="ak-gp-haken"><input type="checkbox" data-gp-partner="' + esc(p.id) + '"' + (GP.aus[p.id] ? '' : ' checked') + '>' +
-          '<i class="ak-farbe" style="background:' + p.farbe + '"></i>' + esc(p.name) +
+          '<i class="ak-farbe" style="background:' + p.farbe + '"></i>' + esc(p.name) + ' <small class="muted">' + gpQuali(p.id) + ' qualifizierte Leads in 30 Tagen</small>' + (GP.aus[p.id] && GP.ausGrund && GP.ausGrund[p.id] ? ' <small class="muted">– nicht dabei: ' + esc(GP.ausGrund[p.id].replace(/^[^:]*:\s*/, '')) + '</small>' : '') +
           (p.crmId != null ? '' : ' <small class="muted" title="Im CRM kein Mitarbeiter mit dem Namen „' + esc(p.crmName) + '“ gefunden – Gebiet wird ohne Zuweisung angelegt">(nicht im CRM gefunden)</small>') + '</label>';
       }).join('') : '<span class="muted">Keine aktiven Partner.</span>') + '</div>' +
       '<p class="tiny mt-8">Vergeben wird frühestens ab ' + esc(gpTagKurz(GP_START_AB)) + '. Feiertage werden nicht berücksichtigt – bei Bedarf „Erster Tag“ oder die Zahl der Tage anpassen.</p></section>';
@@ -2592,7 +2602,7 @@
       '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszüge Regierungsbezirk Karlsruhe und Pfalz · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
 
     // Tagesplan-Tabelle
-    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>' + (fest ? 'Vorschlag für weitere Tage' : 'Tagesplan') + '</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten</span></div>' +
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>' + (fest ? 'Vorschlag für weitere Tage' : 'Tagesplan') + '</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten – das beste bekommt, wer die meisten qualifizierten Leads hat</span></div>' +
       (GP.plan.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-plan"><thead><tr><th>Tag</th><th>Ort</th>' +
         aktiv.map(function (p) { return '<th><i class="ak-farbe" style="background:' + p.farbe + '"></i> ' + esc(p.name) + '</th>'; }).join('') + '<th>Spanne</th></tr></thead><tbody>' +
         GP.plan.map(function (t) {
@@ -2602,7 +2612,7 @@
             aktiv.map(function (p) {
               var z = t.zuw.filter(function (x) { return x.p.id === p.id; })[0];
               return '<td>' + (z ? '<button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + z.k.i + '">' + esc(z.k.name) + '</button>' +
-                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' km · ' + gpFahrt(z.k) + '</small>' : '<span class="muted">–</span>') + '</td>';
+                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' Kilometer Laufweg · ' + gpFahrt(z.k) + '</small>' : '<span class="muted">–</span>') + '</td>';
             }).join('') + '<td class="zahlen">' + (noten.length > 1 ? (Math.max.apply(null, noten) - Math.min.apply(null, noten)) : 0) + '</td></tr>';
         }).join('') + '</tbody><tfoot><tr><td colspan="2"><b>Summe der Noten</b></td>' +
         aktiv.map(function (p) { return '<td class="zahlen"><b>' + fmt(GP.summe[p.id] || 0) + '</b></td>'; }).join('') + '<td></td></tr></tfoot></table></div>'
@@ -2635,16 +2645,16 @@
     // Liste
     var liste = GP.alle ? frei : frei.slice(0, 120);
     html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Alle Vorschläge in Reihenfolge</h2><span class="tiny">' + fmt(frei.length) + ' Gebiete · ohne Gebiete mit vielen Mehrfamilienhäusern, lockerer Bebauung oder schwacher Note</span></div>' +
-      '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Nr.</th><th>Name</th><th>Gemeinde</th><th>Häuser</th><th>WE</th><th>MFH</th><th>Häuser/ha</th><th>PV</th><th>Laufweg</th><th>Fahrt</th><th>Note</th><th>Plan</th></tr></thead><tbody>' +
+      '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Reihenfolge</th><th>Name</th><th>Gemeinde</th><th>Häuser</th><th>Wohnungen</th><th>Anteil Mehrfamilienhäuser</th><th>Häuser pro Hektar</th><th>Häuser mit Photovoltaik</th><th>Laufweg</th><th>Fahrzeit ab Karlsruhe</th><th>Note</th><th>Geplant für</th></tr></thead><tbody>' +
       liste.map(function (k, n) {
         return '<tr' + (GP.gewaehlt === k.i ? ' class="ak-cc-aktiv"' : '') + '><td class="zahlen">' + (n + 1) + '</td><td><button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + k.i + '">' + esc(k.name) + '</button>' +
-          (k.ph === 'sued' ? ' <small class="ak-tag woche">Süd</small>' : '') + '</td><td>' + esc(k.g) + '</td><td class="zahlen">' + k.h + '</td><td class="zahlen">' + k.we + '</td>' +
-          '<td class="zahlen">' + gpProzent(k.mfh) + '</td><td class="zahlen">' + gpKomma(k.d) + '</td><td class="zahlen">' + gpProzent(k.pv) + '</td><td class="zahlen">' + gpKomma(k.km) + ' km</td><td class="zahlen">' + gpFahrt(k) + '</td>' +
+          (k.ph === 'sued' ? ' <small class="ak-tag woche">südlich von Karlsruhe</small>' : '') + '</td><td>' + esc(k.g) + '</td><td class="zahlen">' + k.h + '</td><td class="zahlen">' + k.we + '</td>' +
+          '<td class="zahlen">' + gpProzent(k.mfh) + '</td><td class="zahlen">' + gpKomma(k.d) + '</td><td class="zahlen">' + gpProzent(k.pv) + '</td><td class="zahlen">' + gpKomma(k.km) + ' Kilometer</td><td class="zahlen">' + gpFahrt(k) + '</td>' +
           '<td class="zahlen"><b style="color:' + gpFarbe(k.s) + '">' + k.s + '</b></td><td class="nowrap">' + (k.plan ? esc(gpTagKurz(k.plan.tag)) + ' · ' + esc(k.plan.p.name) : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       (frei.length > liste.length ? '<p class="mt-16"><button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-alle">Alle ' + fmt(frei.length) + ' anzeigen</button></p>' : '') +
-      '<p class="tiny mt-16">Es stehen nur empfohlene Gebiete in der Liste. Note = 30 % wenig Mehrfamilienhäuser + 25 % Häuserdichte + 25 % wenig Photovoltaik + 20 % kurzer Laufweg. Nicht empfohlen: über 40 % der Wohneinheiten in Mehrfamilienhäusern, unter 5 Häuser/ha oder Note unter 35. ' +
-      'Wohneinheiten sind aus Gebäudetyp, Grundfläche und Stockwerken geschätzt; PV-Anteil = Dachanlagen bis 30 kWp je PLZ ÷ Ein- und Zweifamilienhäuser.</p></section>';
+      '<p class="tiny mt-16">Es stehen nur empfohlene Gebiete in der Liste. Die Note setzt sich zusammen aus: 30 Prozent wenig Mehrfamilienhäuser, 25 Prozent dichte Bebauung, 25 Prozent wenig Photovoltaik und 20 Prozent kurzer Laufweg. Weggelassen wurden Gebiete, in denen mehr als 40 Prozent der Wohnungen in Mehrfamilienhäusern liegen, mit weniger als 5 Häusern pro Hektar oder mit einer Note unter 35. ' +
+      'Die Zahl der Wohnungen ist aus Gebäudeart, Grundfläche und Stockwerken geschätzt. Häuser mit Photovoltaik = Dachanlagen bis 30 Kilowatt-Peak im Postleitzahlgebiet geteilt durch die Ein- und Zweifamilienhäuser dort.</p></section>';
 
     var y = window.scrollY;
     setzen(html);
@@ -2697,7 +2707,7 @@
       return { tag: t.tag, status: 'offen', gebiete: t.zuw.map(function (z) {
         return { i: z.k.i, p0: z.k.p[0], name: z.k.name, polygon: z.k.p, color: z.p.farbe, s: z.k.s, h: z.k.h,
           partner_id: z.p.id, partner: z.p.name, crm_id: GP.zuweisen && z.p.crmId != null ? z.p.crmId : null,
-          note: 'Solvera Gebietsplanung · ' + gpTagKurz(t.tag) + ' · ' + z.p.name + ' · Note ' + z.k.s + ' · ca. ' + z.k.we + ' WE, ' + z.k.h + ' Häuser, MFH ' + gpProzent(z.k.mfh) + ', PV ' + gpProzent(z.k.pv) };
+          note: 'Solvera Gebietsplanung · ' + gpTagKurz(t.tag) + ' · ' + z.p.name + ' · Note ' + z.k.s + ' · etwa ' + z.k.we + ' Wohnungen, ' + z.k.h + ' Häuser, Mehrfamilienhäuser ' + gpProzent(z.k.mfh) + ', Photovoltaik ' + gpProzent(z.k.pv) };
       }) };
     });
     if (!confirm(neu.length + ' Tage festlegen (' + gpTagKurz(neu[0].tag) + ' bis ' + gpTagKurz(neu[neu.length - 1].tag) + ')?\n\nIm CRM wird noch nichts angelegt. Jeden Abend um 18 Uhr kommt die Frage für den nächsten Tag, erst nach deinem Go bekommen die Jungs ihre Gebiete.')) return;
@@ -2800,7 +2810,12 @@
     else if (f === 'tage') GP.tage = Math.max(1, Math.min(60, Number(el.value) || 10));
     else if (f === 'samstag') GP.samstag = el.checked;
     else if (f === 'zuweisen') GP.zuweisen = el.checked;
-    if (el.hasAttribute('data-gp-partner')) GP.aus[el.getAttribute('data-gp-partner')] = !el.checked;
+    if (el.hasAttribute('data-gp-partner')) {
+      var pid = el.getAttribute('data-gp-partner');
+      if (el.checked) delete GP.aus[pid]; else GP.aus[pid] = true;
+      // dauerhaft merken (z. B. Partner aus Mainz, die mit einem anderen System arbeiten)
+      D.einstellungSpeichern('gebietsplan_partner', { aus: GP.aus, grund: GP.ausGrund || {} }).catch(function () { toast('Partner-Auswahl konnte nicht gespeichert werden.', true); });
+    }
     gpPlanen(); GP.erhalten = true; vGebiete();
   }
 
