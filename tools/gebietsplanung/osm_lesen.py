@@ -1,9 +1,9 @@
-"""Schritt 1: OSM-Auszug (Geofabrik, Regierungsbezirk Karlsruhe) lesen.
+"""Schritt 1: OSM-Auszug (Geofabrik: Regierungsbezirk Karlsruhe und Pfalz) lesen.
 
 Liest Gebäude, Adressen, Ortsnamen, Gemeinde- und PLZ-Grenzen, große Straßen,
 Bahnlinien und Flüsse und speichert sie kompakt als Pickle für Schritt 3.
 
-    python3 osm_lesen.py karlsruhe-regbez.osm.pbf osm.pkl
+    python3 osm_lesen.py filt.osm.pbf osm.pkl
 """
 import pickle
 import sys
@@ -13,7 +13,7 @@ import shapely
 from shapely import wkb as swkb
 
 KA = (49.0069, 8.4037)          # Karlsruhe, Marktplatz
-RADIUS_KM = 42                  # nur Gebiete im Umkreis planen
+RADIUS_KM = 75                  # Umkreis (Pfalz bis Kaiserslautern); Feinauswahl in planen.py
 
 WKB = osmium.geom.WKBFactory()
 
@@ -65,7 +65,7 @@ def main(quelle, ziel):
                     c = g.centroid
                     if nah(c.y, c.x):
                         landuse.append((t['landuse'], g))
-                elif t.get('boundary') == 'administrative' and t.get('admin_level') in ('6', '8', '9', '10') and 'name' in t:
+                elif t.get('boundary') == 'administrative' and t.get('admin_level') in ('4', '5', '6', '8', '9', '10') and 'name' in t:
                     g = swkb.loads(WKB.create_multipolygon(o), hex=True)
                     gemeinden.append((t['admin_level'], t['name'], g))
                 elif t.get('boundary') == 'postal_code' and 'postal_code' in t:

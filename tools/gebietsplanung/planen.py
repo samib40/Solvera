@@ -10,11 +10,15 @@ Vorgehen
   1. Wohngebäude aus OSM, Wohneinheiten (WE) je Gebäude geschätzt:
      Haus/Doppelhaushälfte = 1, große Grundfläche = 2, Mehrfamilienhaus
      (apartments, große Gebäude, viele Stockwerke) nach Fläche × Stockwerke.
-  2. Zusammenhängende Siedlungen (Gebäude höchstens 60 m auseinander);
+  2. Gebiet: Regierungsbezirk Karlsruhe bis 42 km um Karlsruhe, dazu die Pfalz
+     (Rheinland-Pfalz westlich des Rheins) bis 75 km – Wörth, Kandel, Germersheim,
+     Landau, Speyer, Neustadt bis Kaiserslautern.
+     Zusammenhängende Siedlungen (Gebäude höchstens 60 m auseinander);
      Weiler und Aussiedlerhöfe (unter 40 WE) fallen weg – schlecht zu laufen.
   3. Je Ort (Ortsteil laut OSM-Grenzen) und Siedlung, getrennt an Autobahnen,
-     Bundesstraßen (trunk), Bahnlinien und Flüssen, in Stücke à ca. 300 WE
-     geteilt (fortgesetzte Halbierung entlang der Längsachse → kompakte Gebiete).
+     Bundesstraßen (trunk), Bahnlinien und Flüssen, in Stücke
+     geteilt, jedes mit mindestens 250 Häusern (fortgesetzte Halbierung entlang
+     der Längsachse → kompakte Gebiete).
   4. Bewertung je Gebiet 0–100: wenig Mehrfamilienhäuser, hohe Häuserdichte,
      wenig Photovoltaik (Marktstammdatenregister je PLZ), kurzer Laufweg.
   5. Reihenfolge: erst der Korridor südlich von Karlsruhe bis Baden-Baden
@@ -37,7 +41,17 @@ from shapely.ops import polygonize, unary_union
 
 KA = (49.0069, 8.4037)                 # Karlsruhe, Marktplatz
 BADEN = (48.7606, 8.2408)              # Baden-Baden, Leopoldsplatz
-ZIEL_WE = 300
+MIN_HAEUSER = 250                      # jedes Gebiet hat mindestens so viele Häuser
+TEIL_HAEUSER = 270                     # Zielgröße beim Teilen (Puffer, damit nach dem Zuschnitt ≥ 250 bleiben)
+RADIUS_BW_KM = 42                      # Regierungsbezirk Karlsruhe
+RADIUS_PFALZ_KM = 75                   # Pfalz (bis Kaiserslautern/Landstuhl)
+ALLGEMEIN = {'Kernstadt', 'Innenstadt', 'Stadtmitte', 'Altstadt', 'Mitte', 'Stadt', 'Zentrum', 'Kernort', 'Hauptort'}
+PFALZ = {                              # Landkreise und kreisfreie Städte der Pfalz
+    'Landkreis Germersheim', 'Landkreis Südliche Weinstraße', 'Landau in der Pfalz', 'Landkreis Südwestpfalz',
+    'Pirmasens', 'Zweibrücken', 'Landkreis Kaiserslautern', 'Kaiserslautern', 'Landkreis Kusel',
+    'Landkreis Bad Dürkheim', 'Neustadt an der Weinstraße', 'Speyer', 'Rhein-Pfalz-Kreis',
+    'Ludwigshafen am Rhein', 'Frankenthal (Pfalz)', 'Donnersbergkreis',
+}
 MFH_GRENZE = 0.4                       # mehr als 40 % der WE in Mehrfamilienhäusern → nicht empfohlen
 KOS = math.cos(math.radians(49.0))
 
@@ -218,14 +232,24 @@ def main(osm_datei, pv_datei, ziel):
     tiefe = np.full(len(sel), -1)
     ort = np.array([''] * len(sel), dtype=object)
     gemeinde = np.array([''] * len(sel), dtype=object)
+    land = np.array([''] * len(sel), dtype=object)
+    regbez = np.array([''] * len(sel), dtype=object)
+    kreis = np.array([''] * len(sel), dtype=object)
     grenzen = [(int(l), n, in_meter(g)) for l, n, g in d['gemeinden']]
     baum = shapely.STRtree(np.array([g for _, _, g in grenzen], dtype=object))
     paare = baum.query(pkt, predicate='within')
     for i_p, i_g in zip(*paare):
         lvl, n, _ = grenzen[i_g]
+        if lvl == 4:
+            land[i_p] = n
+            continue
+        if lvl == 5:
+            regbez[i_p] = n
+            continue
         if lvl == 8 or (lvl == 6 and not gemeinde[i_p]):   # 6 = Stadtkreis (Karlsruhe, Baden-Baden …)
             gemeinde[i_p] = n
         if lvl == 6:
+            kreis[i_p] = n
             if tiefe[i_p] < 6:
                 tiefe[i_p], ort[i_p] = 6, n
             continue
@@ -235,6 +259,8 @@ def main(osm_datei, pv_datei, ziel):
     for i in range(len(sel)):
         if not gemeinde[i]:
             gemeinde[i] = ort[i]
+        if ort[i] in ALLGEMEIN:          # „Kernstadt“ → Gemeindename (Landau in der Pfalz)
+            ort[i] = gemeinde[i]
     plz = np.array([''] * len(sel), dtype=object)
     if d['plz']:
         pl = [(c, in_meter(g)) for c, g in d['plz']]
@@ -242,9 +268,12 @@ def main(osm_datei, pv_datei, ziel):
         paare = baum.query(pkt, predicate='within')
         plz[paare[0]] = [pl[j][0] for j in paare[1]]
 
-    # nur Regierungsbezirk Karlsruhe (alles ohne Gemeinde liegt außerhalb)
-    drin = gemeinde != ''
-    print('außerhalb', (~drin).sum())
+    # Regierungsbezirk Karlsruhe bis 42 km, Pfalz (Rheinland-Pfalz) bis 65 km
+    dist = np.hypot(x, y) / 1000
+    bw = (regbez == 'Regierungsbezirk Karlsruhe') & (dist <= RADIUS_BW_KM)
+    pfalz = np.isin(kreis, list(PFALZ)) & (dist <= RADIUS_PFALZ_KM)
+    drin = (gemeinde != '') & (bw | pfalz)
+    print('Regbez Karlsruhe', bw.sum(), 'Pfalz', pfalz.sum(), 'außerhalb', (~drin).sum())
 
     # ---------- 2. Siedlungen ----------
     sied = siedlungen(x, y)
@@ -267,29 +296,36 @@ def main(osm_datei, pv_datei, ziel):
     gruppen = defaultdict(list)
     for i in np.where(drin)[0]:
         gruppen[(gemeinde[i], ort[i], sied[i], zelle[i])].append(i)
-    # kleine Gruppen an die nächste große Gruppe desselben Orts und derselben Siedlung hängen
-    schluessel = sorted(gruppen, key=lambda k: -sum(we[gruppen[k]]))
-    gross = {}
-    for k in schluessel:
-        if sum(we[gruppen[k]]) >= 150:
-            gross[k] = gruppen[k]
-    for k in schluessel:
-        if k in gross:
-            continue
-        idx = gruppen[k]
-        cx, cy = x[idx].mean(), y[idx].mean()
-        beste, bd = None, 1e18
-        for k2 in gross:
-            if k2[0] == k[0] and k2[1] == k[1] and k2[2] == k[2]:
-                i2 = gross[k2]
-                dd = (x[i2].mean() - cx) ** 2 + (y[i2].mean() - cy) ** 2
+    # Gruppen unter 250 Häusern: an die nächste Gruppe desselben Orts hängen (höchstens
+    # 800 m entfernt, erst dieselbe Siedlung); kleine Orte ohne Partner fallen weg
+    gross = {k: list(v) for k, v in gruppen.items()}
+    while True:
+        klein_ = sorted([k for k in gross if len(gross[k]) < MIN_HAEUSER], key=lambda k: len(gross[k]))
+        geaendert = False
+        for k in klein_:
+            if k not in gross or len(gross[k]) >= MIN_HAEUSER:
+                continue
+            idx = gross[k]
+            pk = shapely.multipoints(np.column_stack([x[idx], y[idx]]))
+            beste, bd = None, 1e18
+            for k2, i2 in gross.items():
+                if k2 == k or k2[0] != k[0] or k2[1] != k[1]:
+                    continue
+                dd = shapely.distance(pk, shapely.multipoints(np.column_stack([x[i2], y[i2]])))
+                dd += 0 if k2[2] == k[2] else 200          # dieselbe Siedlung bevorzugen
                 if dd < bd:
                     beste, bd = k2, dd
-        if beste is not None:
-            gross[beste] = gross[beste] + idx
-        elif sum(we[idx]) >= 120:
-            gross[k] = idx
-        # sonst: zu klein und allein → kein Gebiet
+            if beste is not None and bd <= 800:
+                gross[beste] = gross[beste] + idx
+                del gross[k]
+                geaendert = True
+        if not geaendert:
+            break
+    weg = [k for k in gross if len(gross[k]) < MIN_HAEUSER]
+    print('Orte/Teile unter', MIN_HAEUSER, 'Häusern (kein Gebiet):', len(weg), 'mit', sum(len(gross[k]) for k in weg), 'Häusern')
+    for k in weg:
+        del gross[k]
+    drin_idx = np.where(drin)[0]
 
     # ---------- PV je PLZ ----------
     efh_plz = defaultdict(int)
@@ -310,13 +346,12 @@ def main(osm_datei, pv_datei, ziel):
     gebiete = []
     fertig = []          # bereits vergebene Umrisse (Meter) gegen Überlappung
     fertig_baum_liste = []
+    verworfen = 0
     for (gem, o, s, z), idx in sorted(gross.items(), key=lambda kv: (kv[0][0], kv[0][1])):
         idx = np.array(idx)
-        k = max(1, round(we[idx].sum() / ZIEL_WE))
-        for teil in hauptachse_teilen(x[idx], y[idx], we[idx].astype(float), k):
+        k = max(1, len(idx) // TEIL_HAEUSER)
+        for teil in hauptachse_teilen(x[idx], y[idx], np.ones(len(idx)), k):
             ii = idx[teil]
-            if we[ii].sum() < 80:
-                continue
             ecken = shapely.get_coordinates(polys_m[ii])
             huelle = shapely.concave_hull(MultiPoint(ecken), ratio=0.2).buffer(10, join_style='mitre').simplify(3)
             if huelle.geom_type != 'Polygon':
@@ -331,9 +366,12 @@ def main(osm_datei, pv_datei, ziel):
             if huelle.geom_type != 'Polygon':
                 huelle = max(huelle.geoms, key=lambda g: g.area)
             huelle = Polygon(huelle.exterior)
-            innen = shapely.contains_xy(huelle, x[ii], y[ii])
-            ii = ii[innen]
-            if len(ii) < 15 or we[ii].sum() < 80:
+            # gezählt wird, was im Umriss liegt (so importiert es auch das CRM)
+            hb = huelle.bounds
+            kand = drin_idx[(x[drin_idx] >= hb[0]) & (x[drin_idx] <= hb[2]) & (y[drin_idx] >= hb[1]) & (y[drin_idx] <= hb[3])]
+            ii = kand[shapely.contains_xy(huelle, x[kand], y[kand])]
+            if len(ii) < MIN_HAEUSER:
+                verworfen += 1
                 continue
             fertig.append(huelle)
             fertig_baum_liste.append(huelle.bounds)
@@ -362,7 +400,7 @@ def main(osm_datei, pv_datei, ziel):
             s_mfh = max(0.0, 1 - mfh / MFH_GRENZE)
             s_dichte = min(1.0, max(0.0, (n_geb / ha - 4) / (16 - 4)))
             s_pv = min(1.0, max(0.0, (0.45 - pvq) / (0.45 - 0.12)))
-            s_lauf = min(1.0, max(0.0, (7.0 - laufweg) / (7.0 - 3.5)))
+            s_lauf = min(1.0, max(0.0, (8.0 - laufweg) / (8.0 - 4.0)))
             note = round(100 * (0.30 * s_mfh + 0.25 * s_dichte + 0.25 * s_pv + 0.20 * s_lauf))
             empfohlen = mfh <= MFH_GRENZE and n_geb / ha >= 5 and note >= 35
 
@@ -381,7 +419,7 @@ def main(osm_datei, pv_datei, ziel):
                 sk=[round(s_mfh * 100), round(s_dichte * 100), round(s_pv * 100), round(s_lauf * 100)],
                 e=1 if empfohlen else 0, c=[round(clat, 5), round(clon, 5)], p=ring, pt=punkte,
             ))
-    print('Gebiete', len(gebiete))
+    print('Gebiete', len(gebiete), '· nach dem Zuschnitt unter', MIN_HAEUSER, 'Häusern verworfen:', verworfen)
 
     # ---------- 5. Reihenfolge ----------
     kx, ky = 0.0, 0.0
@@ -428,14 +466,14 @@ def main(osm_datei, pv_datei, ziel):
             osm='OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszug Regierungsbezirk Karlsruhe, Stand ' + d.get('stand', ''),
             mastr='Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0), Gesamtdatenexport ' + pv.get('stand', ''),
         ),
-        ka=list(KA), baden=list(BADEN), ziel_we=ZIEL_WE, pv_mittel=round(mittel, 3),
+        ka=list(KA), baden=list(BADEN), min_haeuser=MIN_HAEUSER, pv_mittel=round(mittel, 3),
         gebiete=aus,
     )
     with open(ziel, 'w', encoding='utf-8') as f:
         json.dump(erg, f, ensure_ascii=False, separators=(',', ':'))
     ss = np.array([g['s'] for g in aus])
     print(f"geschrieben: {len(aus)} Gebiete, Süd-Korridor {sum(1 for g in aus if g['ph'] == 'sued')}, "
-          f"empfohlen {sum(g['e'] for g in aus)}, Note Median {np.median(ss):.0f}, WE Median {np.median([g['we'] for g in aus]):.0f}")
+          f"empfohlen {sum(g['e'] for g in aus)}, Note Median {np.median(ss):.0f}, Häuser Median {np.median([g['h'] for g in aus]):.0f}, Minimum {min(g['h'] for g in aus)}")
 
 
 if __name__ == '__main__':

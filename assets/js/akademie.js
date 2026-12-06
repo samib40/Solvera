@@ -2277,7 +2277,7 @@
      abzüglich der bestehenden CRM-Gebiete, Namen fortlaufend, Tagesplan.
      Im CRM angelegt wird erst nach ausdrücklicher Freigabe.
      ======================================================================= */
-  var GP_VERSION = '20261206';
+  var GP_VERSION = '20261206b';
   var GP_BELEGT_AB = 0.15;       // ab 15 % der Häuser schon in einem CRM-Gebiet → auslassen
   var GP = { daten: null, crm: null, gespeichert: null, laedt: false, fehler: '', karte: null, plan: [], summe: {},
              start: null, tage: 10, samstag: false, aus: {}, zuweisen: true, sendet: false, ergebnis: null,
@@ -2452,7 +2452,7 @@
   function gpInfo(k) {
     return '<strong>' + esc(k.name || k.ortName) + '</strong>' + (k.status === 'schwach' ? ' <em>(nicht empfohlen)</em>' : '') +
       '<br>' + esc(k.g) + (k.plz ? ' · PLZ ' + esc(k.plz) : '') +
-      '<br>ca. ' + k.we + ' Wohneinheiten in ' + k.h + ' Häusern' +
+      '<br>' + k.h + ' Häuser, ca. ' + k.we + ' Wohneinheiten' +
       '<br>Mehrfamilienhäuser: ' + gpProzent(k.mfh) + ' der WE' +
       '<br>Häuserdichte: ' + gpKomma(k.d) + ' Häuser/ha' +
       '<br>Photovoltaik (PLZ): ' + gpProzent(k.pv) + ' der Häuser' + (k.opv ? ' · ' + k.opv + ' in OSM' : '') +
@@ -2464,7 +2464,7 @@
   function vGebiete() {
     if (!GP.daten && !GP.laedt && !GP.fehler) { gpLaden(); }
     var html = '<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Gebietsplanung</h1>' +
-      '<p>Vorschläge à ca. 300 Wohneinheiten: zuerst südlich von Karlsruhe bis Baden-Baden, danach kreisend um Karlsruhe. Bevorzugt werden wenig Mehrfamilienhäuser, dichte Bebauung, wenig Photovoltaik und kurze Laufwege. Bestehende CRM-Gebiete werden ausgelassen. <strong>Im CRM wird erst angelegt, wenn du unten freigibst.</strong></p></div>' +
+      '<p>Vorschläge mit mindestens 250 Häusern: zuerst südlich von Karlsruhe bis Baden-Baden, danach kreisend um Karlsruhe – auch westlich über den Rhein in die Pfalz. Bevorzugt werden wenig Mehrfamilienhäuser, dichte Bebauung, wenig Photovoltaik und kurze Laufwege. Bestehende CRM-Gebiete werden ausgelassen. <strong>Im CRM wird erst angelegt, wenn du unten freigibst.</strong></p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-neu"' + (GP.laedt ? ' disabled' : '') + '>' + ico('laden') + (GP.laedt ? 'Lädt …' : 'CRM neu abgleichen') + '</button></div>';
     if (GP.fehler) { setzen(html + '<div class="ak-hinweis">' + esc(GP.fehler) + '</div>'); return; }
     if (!GP.daten) { setzen(html + '<p class="ak-leer">Vorschläge und bestehende CRM-Gebiete werden geladen …</p>'); return; }
@@ -2511,7 +2511,7 @@
         : '<span><i class="ak-farbe" style="background:' + gpFarbe(85) + '"></i>Note 85+</span><span><i class="ak-farbe" style="background:' + gpFarbe(60) + '"></i>Note 60</span><span><i class="ak-farbe" style="background:' + gpFarbe(35) + '"></i>Note 35</span><span><i class="ak-farbe" style="background:#d1d5db"></i>nicht empfohlen</span>') +
       '<span><i class="ak-farbe" style="background:#374151"></i>schon im CRM</span></div>' +
       '<div id="ak-gp-karte" class="ak-rt-karte ak-gp-karte" role="img" aria-label="Karte der Gebietsvorschläge"></div>' +
-      '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszug Regierungsbezirk Karlsruhe · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
+      '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszüge Regierungsbezirk Karlsruhe und Pfalz · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
 
     // Tagesplan-Tabelle
     html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Tagesplan</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten</span></div>' +
@@ -2524,7 +2524,7 @@
             aktiv.map(function (p) {
               var z = t.zuw.filter(function (x) { return x.p.id === p.id; })[0];
               return '<td>' + (z ? '<button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + z.k.i + '">' + esc(z.k.name) + '</button>' +
-                '<small>Note ' + z.k.s + ' · ' + z.k.we + ' WE · ' + gpKomma(z.k.km) + ' km</small>' : '<span class="muted">–</span>') + '</td>';
+                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' km</small>' : '<span class="muted">–</span>') + '</td>';
             }).join('') + '<td class="zahlen">' + (noten.length > 1 ? (Math.max.apply(null, noten) - Math.min.apply(null, noten)) : 0) + '</td></tr>';
         }).join('') + '</tbody><tfoot><tr><td colspan="2"><b>Summe der Noten</b></td>' +
         aktiv.map(function (p) { return '<td class="zahlen"><b>' + fmt(GP.summe[p.id] || 0) + '</b></td>'; }).join('') + '<td></td></tr></tfoot></table></div>'
@@ -2546,10 +2546,10 @@
     var liste = GP.alle ? frei : frei.slice(0, 120);
     html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Alle Vorschläge in Reihenfolge</h2><span class="tiny">' + fmt(frei.length) + ' empfohlen · ' +
       fmt(alle.filter(function (k) { return k.status === 'schwach'; }).length) + ' nicht empfohlen (zu viele Mehrfamilienhäuser, zu locker bebaut oder zu schwach)</span></div>' +
-      '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Nr.</th><th>Name</th><th>Gemeinde</th><th>WE</th><th>Häuser</th><th>MFH</th><th>Häuser/ha</th><th>PV</th><th>Laufweg</th><th>Note</th><th>Plan</th></tr></thead><tbody>' +
+      '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Nr.</th><th>Name</th><th>Gemeinde</th><th>Häuser</th><th>WE</th><th>MFH</th><th>Häuser/ha</th><th>PV</th><th>Laufweg</th><th>Note</th><th>Plan</th></tr></thead><tbody>' +
       liste.map(function (k, n) {
         return '<tr' + (GP.gewaehlt === k.i ? ' class="ak-cc-aktiv"' : '') + '><td class="zahlen">' + (n + 1) + '</td><td><button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + k.i + '">' + esc(k.name) + '</button>' +
-          (k.ph === 'sued' ? ' <small class="ak-tag woche">Süd</small>' : '') + '</td><td>' + esc(k.g) + '</td><td class="zahlen">' + k.we + '</td><td class="zahlen">' + k.h + '</td>' +
+          (k.ph === 'sued' ? ' <small class="ak-tag woche">Süd</small>' : '') + '</td><td>' + esc(k.g) + '</td><td class="zahlen">' + k.h + '</td><td class="zahlen">' + k.we + '</td>' +
           '<td class="zahlen">' + gpProzent(k.mfh) + '</td><td class="zahlen">' + gpKomma(k.d) + '</td><td class="zahlen">' + gpProzent(k.pv) + '</td><td class="zahlen">' + gpKomma(k.km) + ' km</td>' +
           '<td class="zahlen"><b style="color:' + gpFarbe(k.s) + '">' + k.s + '</b></td><td class="nowrap">' + (k.plan ? esc(gpTagKurz(k.plan.tag)) + ' · ' + esc(k.plan.p.name) : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +

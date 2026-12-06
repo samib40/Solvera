@@ -212,14 +212,16 @@ Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis 
 
 ### Gebietsplanung (Admin)
 
-Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete à ca. 300 Wohneinheiten
-(WE) vor, zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Im
+Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete mit **mindestens 250
+Häusern** vor (Regierungsbezirk Karlsruhe bis 42 km um Karlsruhe und die Pfalz westlich des
+Rheins bis 75 km: Wörth, Kandel, Germersheim, Landau, Speyer, Neustadt bis Kaiserslautern
+und Landstuhl), zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Im
 Horizon CRM wird erst etwas angelegt, wenn der Admin unten auf **„… Gebiete im CRM anlegen“**
 drückt und die Rückfrage bestätigt.
 
 **Vorschläge** (`assets/data/gebietsplanung.json`, einmal berechnet mit `tools/gebietsplanung/`):
 
-* **Quellen:** OpenStreetMap (Geofabrik-Auszug Regierungsbezirk Karlsruhe; geladen über den
+* **Quellen:** OpenStreetMap (Geofabrik, Regierungsbezirk Karlsruhe und Pfalz; geladen über den
   Geofabrik-Spiegel der GWDG, weil download.geofabrik.de im Cloud-Container gesperrt ist) und
   Marktstammdatenregister (Gesamtdatenexport der Bundesnetzagentur).
 * **Wohneinheiten** je Gebäude geschätzt aus Gebäudetyp, Grundfläche und Stockwerken
@@ -227,15 +229,18 @@ drückt und die Rückfrage bestätigt.
   Gewerbe und Nebengebäude ohne Adresse zählen nicht. Weiler und Aussiedlerhöfe (Siedlung
   unter 40 WE) fallen weg.
 * **Zuschnitt:** je Ortsteil und zusammenhängender Siedlung, getrennt an Autobahnen,
-  Bundesstraßen, Bahnlinien und Flüssen, fortgesetzt entlang der Längsachse halbiert, bis jedes
-  Stück ca. 300 WE hat (kompakt, gut zu laufen).
+  Bundesstraßen, Bahnlinien und Flüssen, fortgesetzt entlang der Längsachse halbiert; jedes
+  Gebiet hat mindestens 250 Häuser (gezählt im fertigen Umriss). Kleinere Teile werden an den
+  nächsten Teil desselben Orts gehängt (bis 800 m); Orte mit insgesamt unter 250 Häusern
+  bekommen kein eigenes Gebiet.
 * **Note 0–100:** 30 % wenig Mehrfamilienhäuser, 25 % Häuserdichte (Häuser/ha), 25 % wenig
   Photovoltaik (Dachanlagen bis 30 kWp je PLZ ÷ Ein- und Zweifamilienhäuser der PLZ), 20 % kurzer
   Laufweg. **Nicht empfohlen** (grau, nicht im Plan): über 40 % der WE in Mehrfamilienhäusern,
   unter 5 Häuser/ha oder Note unter 35.
 * **Reihenfolge:** zuerst der Korridor südlich von Karlsruhe bis Baden-Baden (Rheinstetten,
   Ettlingen, Durmersheim, Malsch, … Sinzheim), danach Ringe à 5 km um Karlsruhe, im Ring im
-  Uhrzeigersinn ab Süden. Ein Ort bleibt immer zusammen.
+  Uhrzeigersinn ab Süden – die Pfalz kommt dabei im Westen jedes Rings dran. Ein Ort bleibt
+  immer zusammen.
 
 **Live in der Akademie** (beim Öffnen der Seite):
 
@@ -263,9 +268,10 @@ drückt und die Rückfrage bestätigt.
 
 ```bash
 pip install osmium shapely numpy          # einmalig; dazu osmium-tool (apt)
-# OSM: Geofabrik-Auszug Regierungsbezirk Karlsruhe (oder Deutschland + Ausschnitt)
-curl -O https://download.geofabrik.de/europe/germany/baden-wuerttemberg/karlsruhe-regbez-latest.osm.pbf
-osmium tags-filter karlsruhe-regbez-latest.osm.pbf nwr/building nwr/landuse nwr/addr:housenumber n/place \
+# OSM: Deutschland von Geofabrik, Südwesten ausschneiden (enthält Regbez Karlsruhe und Pfalz)
+curl -O https://download.geofabrik.de/europe/germany-latest.osm.pbf
+osmium extract -b 7.0,48.3,9.7,49.8 germany-latest.osm.pbf -o sw.osm.pbf -s smart
+osmium tags-filter sw.osm.pbf nwr/building nwr/landuse nwr/addr:housenumber n/place \
   r/boundary=administrative r/boundary=postal_code w/highway=motorway,trunk,primary,motorway_link,trunk_link \
   w/railway=rail w/waterway=river,canal nwr/generator:source=solar -o filt.osm.pbf
 python3 tools/gebietsplanung/osm_lesen.py filt.osm.pbf osm.pkl
@@ -275,7 +281,7 @@ python3 tools/gebietsplanung/planen.py osm.pkl pv.json assets/data/gebietsplanun
 ```
 
 Danach in `akademie.js` `GP_VERSION` erhöhen. Stellschrauben stehen oben in `planen.py`
-(`ZIEL_WE`, `MFH_GRENZE`, Gewichte der Note) und in `akademie.js` (`GP_BELEGT_AB`).
+(`MIN_HAEUSER`, `RADIUS_BW_KM`, `RADIUS_PFALZ_KM`, `MFH_GRENZE`, Gewichte der Note) und in `akademie.js` (`GP_BELEGT_AB`).
 
 Hinweise: Die WE sind Schätzungen aus OSM, die genaue Hauszahl liefert das CRM nach dem Import.
 PV-Werte gibt es nur je PLZ (kleine Anlagen haben im Register keine Koordinaten). Kartendaten
