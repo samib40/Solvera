@@ -2277,7 +2277,7 @@
      abzüglich der bestehenden CRM-Gebiete, Namen fortlaufend, Tagesplan.
      Im CRM angelegt wird erst nach ausdrücklicher Freigabe.
      ======================================================================= */
-  var GP_VERSION = '20261206c';
+  var GP_VERSION = '20261206d';
   var GP_BELEGT_AB = 0.15;       // ab 15 % der Häuser schon in einem CRM-Gebiet → auslassen
   var GP = { daten: null, crm: null, gespeichert: null, laedt: false, fehler: '', karte: null, plan: [], summe: {},
              start: null, tage: 10, samstag: false, aus: {}, zuweisen: true, sendet: false, ergebnis: null,
@@ -2510,7 +2510,7 @@
       '<div class="ak-legende">' + (GP.ansicht === 'plan'
         ? aktiv.map(function (p) { return '<span><i class="ak-farbe" style="background:' + p.farbe + '"></i>' + esc(p.name) + '</span>'; }).join('') +
           '<span><i class="ak-farbe" style="background:#9ca3af"></i>weitere Vorschläge</span>'
-        : '<span><i class="ak-farbe" style="background:' + gpFarbe(85) + '"></i>Note 85+</span><span><i class="ak-farbe" style="background:' + gpFarbe(60) + '"></i>Note 60</span><span><i class="ak-farbe" style="background:' + gpFarbe(35) + '"></i>Note 35</span><span><i class="ak-farbe" style="background:#d1d5db"></i>nicht empfohlen</span>') +
+        : '<span><i class="ak-farbe" style="background:' + gpFarbe(85) + '"></i>Note 85+</span><span><i class="ak-farbe" style="background:' + gpFarbe(60) + '"></i>Note 60</span><span><i class="ak-farbe" style="background:' + gpFarbe(35) + '"></i>Note 35</span>') +
       '<span><i class="ak-farbe" style="background:#374151"></i>schon im CRM</span></div>' +
       '<div id="ak-gp-karte" class="ak-rt-karte ak-gp-karte" role="img" aria-label="Karte der Gebietsvorschläge"></div>' +
       '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszüge Regierungsbezirk Karlsruhe und Pfalz · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
@@ -2558,8 +2558,7 @@
 
     // Liste
     var liste = GP.alle ? frei : frei.slice(0, 120);
-    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Alle Vorschläge in Reihenfolge</h2><span class="tiny">' + fmt(frei.length) + ' empfohlen · ' +
-      fmt(alle.filter(function (k) { return k.status === 'schwach'; }).length) + ' nicht empfohlen (zu viele Mehrfamilienhäuser, zu locker bebaut oder zu schwach)</span></div>' +
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Alle Vorschläge in Reihenfolge</h2><span class="tiny">' + fmt(frei.length) + ' Gebiete · ohne Gebiete mit vielen Mehrfamilienhäusern, lockerer Bebauung oder schwacher Note</span></div>' +
       '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Nr.</th><th>Name</th><th>Gemeinde</th><th>Häuser</th><th>WE</th><th>MFH</th><th>Häuser/ha</th><th>PV</th><th>Laufweg</th><th>Fahrt</th><th>Note</th><th>Plan</th></tr></thead><tbody>' +
       liste.map(function (k, n) {
         return '<tr' + (GP.gewaehlt === k.i ? ' class="ak-cc-aktiv"' : '') + '><td class="zahlen">' + (n + 1) + '</td><td><button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + k.i + '">' + esc(k.name) + '</button>' +
@@ -2568,7 +2567,7 @@
           '<td class="zahlen"><b style="color:' + gpFarbe(k.s) + '">' + k.s + '</b></td><td class="nowrap">' + (k.plan ? esc(gpTagKurz(k.plan.tag)) + ' · ' + esc(k.plan.p.name) : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       (frei.length > liste.length ? '<p class="mt-16"><button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-alle">Alle ' + fmt(frei.length) + ' anzeigen</button></p>' : '') +
-      '<p class="tiny mt-16">Note = 30 % wenig Mehrfamilienhäuser + 25 % Häuserdichte + 25 % wenig Photovoltaik + 20 % kurzer Laufweg. Nicht empfohlen: über 40 % der Wohneinheiten in Mehrfamilienhäusern, unter 5 Häuser/ha oder Note unter 35. ' +
+      '<p class="tiny mt-16">Es stehen nur empfohlene Gebiete in der Liste. Note = 30 % wenig Mehrfamilienhäuser + 25 % Häuserdichte + 25 % wenig Photovoltaik + 20 % kurzer Laufweg. Nicht empfohlen: über 40 % der Wohneinheiten in Mehrfamilienhäusern, unter 5 Häuser/ha oder Note unter 35. ' +
       'Wohneinheiten sind aus Gebäudetyp, Grundfläche und Stockwerken geschätzt; PV-Anteil = Dachanlagen bis 30 kWp je PLZ ÷ Ein- und Zweifamilienhäuser.</p></section>';
 
     var y = window.scrollY;

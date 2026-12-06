@@ -456,7 +456,8 @@ def main(osm_datei, pv_datei, ziel):
                 if offen:
                     c0 = gebiete[aktuell]['c']
                     aktuell = min(offen, key=lambda i: (gebiete[i]['c'][0] - c0[0]) ** 2 + ((gebiete[i]['c'][1] - c0[1]) * KOS) ** 2)
-    aus = [gebiete[i] for i in reihe]
+    # nur empfohlene Gebiete ausgeben – mit zu vielen Mehrfamilienhäusern o. Ä. ergibt ein Gebiet keinen Sinn
+    aus = [gebiete[i] for i in reihe if gebiete[i]['e']]
     for n, g in enumerate(aus):
         g['i'] = n + 1
 
