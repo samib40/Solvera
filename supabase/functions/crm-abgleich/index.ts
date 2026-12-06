@@ -755,7 +755,7 @@ async function gebieteAnlegen(token: string, liste: any) {
 // ---------- Gebietsplan: abends fragen, nach Go anlegen ----------
 // einstellungen.gebietsplan = { version: 2, tage: [{ tag, status: 'offen'|'freigegeben'|'uebersprungen',
 //   gebiete: [{ name, polygon, color, crm_id, partner_id, partner, note, s, h }] }], gefragt: { tag: zeit } }
-const wochentag = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+const wochentag = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
 
 async function gebietsplanLesen(): Promise<any> {
   return (await db('einstellungen?select=wert&schluessel=eq.gebietsplan'))?.[0]?.wert || null;
