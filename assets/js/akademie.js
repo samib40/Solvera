@@ -2404,10 +2404,21 @@
       if (gleich.length >= P) pool = gleich.slice(0, Math.min(gleich.length, 2 * P));
       else {
         // Rest des Orts komplett nehmen und mit den am besten passenden Gebieten der nächsten Orte auffüllen
+        // (erst der nächste Ort der Reihenfolge, nur wenn der nicht reicht, der übernächste)
         var mittel = gleich.reduce(function (a, k) { return a + k.s; }, 0) / gleich.length;
-        var weitere = schlange.filter(function (k) { return k.ok !== ort; }).slice(0, 2 * P)
-          .sort(function (a, b) { return Math.abs(a.s - mittel) - Math.abs(b.s - mittel); });
-        pool = gleich.concat(weitere.slice(0, P - gleich.length));
+        var fehlt = P - gleich.length, nachOrt = {}, reihe = [];
+        schlange.forEach(function (k) {
+          if (k.ok === ort) return;
+          if (!nachOrt[k.ok]) { nachOrt[k.ok] = []; reihe.push(k.ok); }
+          nachOrt[k.ok].push(k);
+        });
+        pool = gleich.slice();
+        for (var r = 0; r < reihe.length && fehlt > 0; r++) {
+          var kand = nachOrt[reihe[r]].slice(0, 2 * P);
+          if (kand.length > fehlt) kand.sort(function (a, b) { return Math.abs(a.s - mittel) - Math.abs(b.s - mittel); });
+          var nimm = kand.slice(0, fehlt);
+          pool = pool.concat(nimm); fehlt -= nimm.length;
+        }
       }
       wahl = pool;
       if (pool.length > P) {
@@ -2500,7 +2511,7 @@
         : '<span><i class="ak-farbe" style="background:' + gpFarbe(85) + '"></i>Note 85+</span><span><i class="ak-farbe" style="background:' + gpFarbe(60) + '"></i>Note 60</span><span><i class="ak-farbe" style="background:' + gpFarbe(35) + '"></i>Note 35</span><span><i class="ak-farbe" style="background:#d1d5db"></i>nicht empfohlen</span>') +
       '<span><i class="ak-farbe" style="background:#374151"></i>schon im CRM</span></div>' +
       '<div id="ak-gp-karte" class="ak-rt-karte ak-gp-karte" role="img" aria-label="Karte der Gebietsvorschläge"></div>' +
-      '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszug Regierungsbezirk Karlsruhe · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(GP.daten.stand) + '.</p></section>';
+      '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszug Regierungsbezirk Karlsruhe · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
 
     // Tagesplan-Tabelle
     html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Tagesplan</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten</span></div>' +
@@ -2601,7 +2612,7 @@
       });
     });
     if (!gebiete.length) return;
-    if (!confirm(gebiete.length + ' Gebiete jetzt im Horizon CRM anlegen' + (GP.zuweisen ? ' und den Partnern zuweisen' : '') + '?\n\nErster Tag: ' + gpTagKurz(GP.plan[0].tag) + ', letzter Tag: ' + gpTagKurz(GP.plan[GP.plan.length - 1].tag) + '.')) return;
+    if (!confirm(gebiete.length + ' Gebiete jetzt im Horizon CRM anlegen' + (GP.zuweisen ? ' und den Partnern zuweisen' : '') + '?\n\nErster Tag: ' + gpTagKurz(GP.plan[0].tag) + ', letzter Tag: ' + gpTagKurz(GP.plan[GP.plan.length - 1].tag))) return;
     GP.sendet = true; GP.ergebnis = null; GP.erhalten = true; vGebiete();
     var ok = 0, fehler = [];
     try {
