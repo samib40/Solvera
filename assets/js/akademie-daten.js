@@ -938,7 +938,13 @@
           /* Beispiel: ein paar bestehende CRM-Gebiete (nur Namen, ohne Umriss) und die Partner als CRM-Mitarbeiter */
           var nutzer = s.konten.filter(function (x) { return x.rolle === 'partner'; }).map(function (x, i) { return { id: 100 + i, name: x.vorname + ' ' + x.nachname }; });
           return { ok: true, modus: 'gebiete_karte', nutzer: nutzer, gebiete: ['Malsch 0.1', 'Malsch 0.2', 'Malsch 0.3', 'Kuppenheim 0.1', 'Kuppenheim 0.2', 'Bietigheim 0.1']
-            .concat(s.demoGebiete || []).map(function (n, i) { return { id: i + 1, name: n, status: 'aktiv', polygon: [], nutzer: [] }; }) };
+            .concat(s.demoGebiete || []).map(function (n, i) { return { id: i + 1, name: n, status: 'aktiv', polygon: [], nutzer: [] }; })
+            .filter(function (g) { return (s.demoGebieteGeloescht || []).indexOf(String(g.id)) === -1; }) };
+        }
+        if (modus === 'gebiete_loeschen') {
+          var weg = (extra && extra.ids) || [];
+          s.demoGebieteGeloescht = (s.demoGebieteGeloescht || []).concat(weg.map(String)); sichern();
+          return { ok: true, modus: 'gebiete_loeschen', geloescht: weg.length, offen: 0, fehler: [] };
         }
         if (modus === 'gebiete_anlegen') {
           var liste = (extra && extra.gebiete) || [];

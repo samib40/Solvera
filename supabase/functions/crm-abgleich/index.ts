@@ -26,6 +26,8 @@
 //    { "modus": "gebiete_karte" }  Gebietsplanung: bestehende Gebiete mit Umriss + CRM-Mitarbeiter
 //    { "modus": "gebiete_anlegen", "gebiete": [{ name, polygon, start_date, user_ids, note }] }
 //                             freigegebene Vorschläge im CRM anlegen (nur Admin)
+//    { "modus": "gebiete_loeschen", "ids": [...], "bestaetigung": "ALLE LÖSCHEN" }
+//                             bestehende Gebiete im CRM endgültig löschen (nur Admin)
 //    { "tage": 90 }           Zeitraum, Standard 90 Tage
 //
 //  Erlaubt für: angemeldete Admins der Akademie (Authorization: Bearer <Token>)
@@ -735,6 +737,34 @@ async function gebieteAnlegen(token: string, liste: any) {
   return { angelegt, ergebnis };
 }
 
+async function gebieteLoeschen(token: string, body: any) {
+  if (body?.bestaetigung !== 'ALLE LÖSCHEN') throw new Error('Bestätigung fehlt – nichts gelöscht.');
+  // nur die Gebiete, die der Admin auf der Seite gesehen hat (ids), sonst nichts
+  const ids = new Set((Array.isArray(body.ids) ? body.ids : []).map((x: any) => String(x)));
+  if (!ids.size) throw new Error('Keine Gebiete übergeben.');
+  const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const ziel = (await alleGebiete(token)).filter((g) => ids.has(String(g.id)));
+  let geloescht = 0, offen = 0;
+  const fehler: string[] = [];
+  for (const g of ziel) {
+    if (restSekunden() < 10) { offen++; continue; }
+    let r = await fetch(`${CRM}/api/territories/${g.id}/delete/`, { method: 'DELETE', headers: kopf });
+    if (r.status === 404 || r.status === 405) r = await fetch(`${CRM}/api/territories/${g.id}/`, { method: 'DELETE', headers: kopf });
+    if (r.ok) {
+      geloescht++;
+      await db(`gebiet_stand?gebiet_id=eq.${g.id}`, { methode: 'DELETE' }).catch(() => null);
+      await db(`route_gebiet_stand?gebiet_id=eq.${g.id}`, { methode: 'DELETE' }).catch(() => null);
+    } else {
+      const t = await r.text().catch(() => '');
+      fehler.push(`${g.name}: Status ${r.status} ${t.slice(0, 80)}`);
+      // die ersten drei schlagen fehl → Schnittstelle passt nicht, nicht weiter probieren
+      if (!geloescht && fehler.length >= 3) { offen = ziel.length - 3; break; }
+    }
+  }
+  if (geloescht) await db('meldungen', { methode: 'POST', daten: { art: 'info', text: `Gebietsplanung: ${geloescht} Gebiete im CRM gelöscht.` } }).catch(() => null);
+  return { geloescht, offen, fehler: fehler.slice(0, 20), fehler_anzahl: fehler.length, abgebrochen: !geloescht && fehler.length >= 3 };
+}
+
 // ---------- Ablauf ----------
 Deno.serve(async (req) => {
   START = Date.now();
@@ -804,6 +834,11 @@ Deno.serve(async (req) => {
       // Gebietsplanung: alle bestehenden Gebiete mit Umriss (ohne Adressen) und
       // die CRM-Mitarbeiter (id, Name) für die Zuweisung
       return antwort({ ok: true, modus: 'gebiete_karte', ...(await gebieteKarte(token)) });
+    }
+
+    if (body.modus === 'gebiete_loeschen') {
+      // Bestehende Gebiete im CRM endgültig löschen (nur Admin, mit ausdrücklicher Bestätigung)
+      return antwort({ ok: true, modus: 'gebiete_loeschen', ...(await gebieteLoeschen(token, body)) });
     }
 
     if (body.modus === 'gebiete_anlegen') {

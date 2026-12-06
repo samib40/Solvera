@@ -2277,7 +2277,7 @@
      abzüglich der bestehenden CRM-Gebiete, Namen fortlaufend, Tagesplan.
      Im CRM angelegt wird erst nach ausdrücklicher Freigabe.
      ======================================================================= */
-  var GP_VERSION = '20261206b';
+  var GP_VERSION = '20261206c';
   var GP_BELEGT_AB = 0.15;       // ab 15 % der Häuser schon in einem CRM-Gebiet → auslassen
   var GP = { daten: null, crm: null, gespeichert: null, laedt: false, fehler: '', karte: null, plan: [], summe: {},
              start: null, tage: 10, samstag: false, aus: {}, zuweisen: true, sendet: false, ergebnis: null,
@@ -2445,6 +2445,7 @@
     var t = Math.max(0, Math.min(1, (s - 35) / 50));
     return 'hsl(' + Math.round(t * 120) + ', 68%, 42%)';
   }
+  function gpFahrt(k) { return k.f != null ? Math.round(k.f) + ' Min.' : '–'; }
   function gpProzent(x) { return Math.round(x * 100) + ' %'; }
   function gpKomma(x) { return String(x).replace('.', ','); }
   function gpTagKurz(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }); }
@@ -2457,6 +2458,7 @@
       '<br>Häuserdichte: ' + gpKomma(k.d) + ' Häuser/ha' +
       '<br>Photovoltaik (PLZ): ' + gpProzent(k.pv) + ' der Häuser' + (k.opv ? ' · ' + k.opv + ' in OSM' : '') +
       '<br>Laufweg: ca. ' + gpKomma(k.km) + ' km' +
+      '<br>Fahrzeit ab Karlsruhe: ' + gpFahrt(k) +
       '<br><b>Note ' + k.s + '</b>' + (k.belegt > 0 ? ' · ' + gpProzent(k.belegt) + ' schon im CRM' : '') +
       (k.plan ? '<br>Plan: ' + esc(gpTagKurz(k.plan.tag)) + ' · ' + esc(k.plan.p.name) : '');
   }
@@ -2464,7 +2466,7 @@
   function vGebiete() {
     if (!GP.daten && !GP.laedt && !GP.fehler) { gpLaden(); }
     var html = '<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Gebietsplanung</h1>' +
-      '<p>Vorschläge mit mindestens 250 Häusern: zuerst südlich von Karlsruhe bis Baden-Baden, danach kreisend um Karlsruhe – auch westlich über den Rhein in die Pfalz. Bevorzugt werden wenig Mehrfamilienhäuser, dichte Bebauung, wenig Photovoltaik und kurze Laufwege. Bestehende CRM-Gebiete werden ausgelassen. <strong>Im CRM wird erst angelegt, wenn du unten freigibst.</strong></p></div>' +
+      '<p>Vorschläge mit mindestens 250 Häusern: zuerst südlich von Karlsruhe bis Baden-Baden, danach kreisend um Karlsruhe – auch westlich über den Rhein in die Pfalz, alles höchstens eine Stunde Fahrt ab Karlsruhe. Bevorzugt werden wenig Mehrfamilienhäuser, dichte Bebauung, wenig Photovoltaik und kurze Laufwege. Bestehende CRM-Gebiete werden ausgelassen. <strong>Im CRM wird erst angelegt, wenn du unten freigibst.</strong></p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-neu"' + (GP.laedt ? ' disabled' : '') + '>' + ico('laden') + (GP.laedt ? 'Lädt …' : 'CRM neu abgleichen') + '</button></div>';
     if (GP.fehler) { setzen(html + '<div class="ak-hinweis">' + esc(GP.fehler) + '</div>'); return; }
     if (!GP.daten) { setzen(html + '<p class="ak-leer">Vorschläge und bestehende CRM-Gebiete werden geladen …</p>'); return; }
@@ -2524,11 +2526,23 @@
             aktiv.map(function (p) {
               var z = t.zuw.filter(function (x) { return x.p.id === p.id; })[0];
               return '<td>' + (z ? '<button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + z.k.i + '">' + esc(z.k.name) + '</button>' +
-                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' km</small>' : '<span class="muted">–</span>') + '</td>';
+                '<small>Note ' + z.k.s + ' · ' + z.k.h + ' Häuser · ' + gpKomma(z.k.km) + ' km · ' + gpFahrt(z.k) + '</small>' : '<span class="muted">–</span>') + '</td>';
             }).join('') + '<td class="zahlen">' + (noten.length > 1 ? (Math.max.apply(null, noten) - Math.min.apply(null, noten)) : 0) + '</td></tr>';
         }).join('') + '</tbody><tfoot><tr><td colspan="2"><b>Summe der Noten</b></td>' +
         aktiv.map(function (p) { return '<td class="zahlen"><b>' + fmt(GP.summe[p.id] || 0) + '</b></td>'; }).join('') + '<td></td></tr></tfoot></table></div>'
         : '<p class="ak-leer">' + (aktiv.length ? 'Keine freien Gebiete mehr.' : 'Mindestens einen Partner auswählen.') + '</p>') + '</section>';
+
+    // Bestehende CRM-Gebiete löschen (Wunsch der Vertriebsleitung: Neustart)
+    if (GP.crm.gebiete.length && !GP.crm.fehlt) {
+      html += '<section class="ak-karte mt-24 ak-gp-loeschen"><h2>Bestehende CRM-Gebiete löschen</h2>' +
+        '<p class="small">Löscht alle <strong>' + GP.crm.gebiete.length + ' Gebiete</strong>, die gerade im Horizon CRM stehen, <strong>endgültig</strong> – mit allen Hausständen („nicht erneut besuchen“, „kein Interesse“ …). Das lässt sich nicht rückgängig machen. ' +
+        'Danach plant die Seite ohne Rücksicht auf alte Gebiete und die Nummern beginnen wieder bei 0.1.</p>' +
+        '<div class="mt-16"><button class="btn btn-ghost ak-gefahr" type="button" data-aktion="gp-loeschen"' + (GP.loescht ? ' disabled' : '') + '>' +
+        (GP.loescht ? 'Wird gelöscht …' : 'Alle ' + GP.crm.gebiete.length + ' Gebiete im CRM endgültig löschen') + '</button></div>' +
+        (GP.loeschErgebnis ? '<div class="ak-hinweis mt-16">' + GP.loeschErgebnis + '</div>' : '') + '</section>';
+    } else if (GP.loeschErgebnis) {
+      html += '<section class="ak-karte mt-24"><h2>Bestehende CRM-Gebiete löschen</h2><div class="ak-hinweis">' + GP.loeschErgebnis + '</div></section>';
+    }
 
     // Freigabe
     var ohneCrm = aktiv.filter(function (p) { return p.crmId == null; });
@@ -2546,11 +2560,11 @@
     var liste = GP.alle ? frei : frei.slice(0, 120);
     html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Alle Vorschläge in Reihenfolge</h2><span class="tiny">' + fmt(frei.length) + ' empfohlen · ' +
       fmt(alle.filter(function (k) { return k.status === 'schwach'; }).length) + ' nicht empfohlen (zu viele Mehrfamilienhäuser, zu locker bebaut oder zu schwach)</span></div>' +
-      '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Nr.</th><th>Name</th><th>Gemeinde</th><th>Häuser</th><th>WE</th><th>MFH</th><th>Häuser/ha</th><th>PV</th><th>Laufweg</th><th>Note</th><th>Plan</th></tr></thead><tbody>' +
+      '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-liste"><thead><tr><th>Nr.</th><th>Name</th><th>Gemeinde</th><th>Häuser</th><th>WE</th><th>MFH</th><th>Häuser/ha</th><th>PV</th><th>Laufweg</th><th>Fahrt</th><th>Note</th><th>Plan</th></tr></thead><tbody>' +
       liste.map(function (k, n) {
         return '<tr' + (GP.gewaehlt === k.i ? ' class="ak-cc-aktiv"' : '') + '><td class="zahlen">' + (n + 1) + '</td><td><button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + k.i + '">' + esc(k.name) + '</button>' +
           (k.ph === 'sued' ? ' <small class="ak-tag woche">Süd</small>' : '') + '</td><td>' + esc(k.g) + '</td><td class="zahlen">' + k.h + '</td><td class="zahlen">' + k.we + '</td>' +
-          '<td class="zahlen">' + gpProzent(k.mfh) + '</td><td class="zahlen">' + gpKomma(k.d) + '</td><td class="zahlen">' + gpProzent(k.pv) + '</td><td class="zahlen">' + gpKomma(k.km) + ' km</td>' +
+          '<td class="zahlen">' + gpProzent(k.mfh) + '</td><td class="zahlen">' + gpKomma(k.d) + '</td><td class="zahlen">' + gpProzent(k.pv) + '</td><td class="zahlen">' + gpKomma(k.km) + ' km</td><td class="zahlen">' + gpFahrt(k) + '</td>' +
           '<td class="zahlen"><b style="color:' + gpFarbe(k.s) + '">' + k.s + '</b></td><td class="nowrap">' + (k.plan ? esc(gpTagKurz(k.plan.tag)) + ' · ' + esc(k.plan.p.name) : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
       (frei.length > liste.length ? '<p class="mt-16"><button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-alle">Alle ' + fmt(frei.length) + ' anzeigen</button></p>' : '') +
@@ -2637,6 +2651,40 @@
     GP.daten = null;           // neu laden: die neuen Gebiete sind jetzt CRM-Bestand
     await gpLaden();
     GP.ergebnis = erg; GP.erhalten = true;
+    if (pfad()[1] === 'gebiete') vGebiete();
+  }
+
+  async function gpLoeschen() {
+    var ids = GP.crm.gebiete.map(function (g) { return g.id; });
+    if (!ids.length) return;
+    if (!confirm('Wirklich alle ' + ids.length + ' Gebiete im Horizon CRM endgültig löschen?\n\nAlle Hausstände dieser Gebiete gehen verloren. Das lässt sich nicht rückgängig machen.')) return;
+    var eingabe = prompt('Zur Sicherheit bitte ALLE LÖSCHEN eintippen:');
+    if (eingabe === null) return;
+    if (eingabe.trim().toUpperCase() !== 'ALLE LÖSCHEN') { toast('Nicht gelöscht – Bestätigung stimmte nicht.', true); return; }
+    GP.loescht = true; GP.loeschErgebnis = null; GP.erhalten = true; vGebiete();
+    var summe = 0, fehler = [], rest = ids;
+    try {
+      for (var runde = 0; runde < 20 && rest.length; runde++) {
+        var r = await D.crmAufrufen('gebiete_loeschen', { ids: rest, bestaetigung: 'ALLE LÖSCHEN' });
+        if (!r || !r.ok) throw Object.assign(new Error((r && r.meldung) || 'Löschen fehlgeschlagen.'), { anzeigen: true });
+        summe += r.geloescht || 0;
+        fehler = fehler.concat(r.fehler || []);
+        if (r.abgebrochen || !r.offen || !r.geloescht) break;
+        var kontrolle = await D.crmAufrufen('gebiete_karte');          // was ist noch übrig?
+        var noch = {}; (kontrolle.gebiete || []).forEach(function (g) { noch[String(g.id)] = true; });
+        rest = rest.filter(function (id) { return noch[String(id)]; });
+      }
+      GP.loeschErgebnis = '<strong>' + summe + ' von ' + ids.length + ' Gebieten im CRM gelöscht.</strong>' +
+        (fehler.length ? '<br>Fehler:<br>' + fehler.slice(0, 10).map(esc).join('<br>') : '');
+      toast(summe + ' Gebiete im CRM gelöscht.');
+    } catch (e) {
+      GP.loeschErgebnis = '<strong>Fehler:</strong> ' + esc(e && e.anzeigen ? e.message : 'Löschen fehlgeschlagen.') + (summe ? '<br>Bis dahin gelöscht: ' + summe + '.' : '');
+    }
+    GP.loescht = false;
+    var erg = GP.loeschErgebnis;
+    GP.daten = null;
+    await gpLaden();
+    GP.loeschErgebnis = erg; GP.erhalten = true;
     if (pfad()[1] === 'gebiete') vGebiete();
   }
 
@@ -3056,6 +3104,7 @@
     'gp-ansicht': function (el) { GP.ansicht = el.getAttribute('data-wert'); GP.erhalten = true; vGebiete(); },
     'gp-alle': function () { GP.alle = true; GP.erhalten = true; vGebiete(); },
     'gp-anlegen': function () { return gpAnlegen(); },
+    'gp-loeschen': function () { return gpLoeschen(); },
     'gp-zeigen': function (el) {
       GP.gewaehlt = Number(el.getAttribute('data-wert'));
       var k = GP.daten.gebiete.filter(function (x) { return x.i === GP.gewaehlt; })[0];

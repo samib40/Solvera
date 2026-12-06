@@ -215,7 +215,7 @@ Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis 
 Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete mit **mindestens 250
 Häusern** vor (Regierungsbezirk Karlsruhe bis 42 km um Karlsruhe und die Pfalz westlich des
 Rheins bis 75 km: Wörth, Kandel, Germersheim, Landau, Speyer, Neustadt bis Kaiserslautern
-und Landstuhl), zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Im
+und Landstuhl; davon nur, was **höchstens 60 Minuten Fahrt** ab Karlsruhe liegt), zeigt sie auf der Karte und verteilt sie als **Tagesplan** auf die Partner. Im
 Horizon CRM wird erst etwas angelegt, wenn der Admin unten auf **„… Gebiete im CRM anlegen“**
 drückt und die Rückfrage bestätigt.
 
@@ -242,6 +242,10 @@ drückt und die Rückfrage bestätigt.
   Uhrzeigersinn ab Süden – die Pfalz kommt dabei im Westen jedes Rings dran. Ein Ort bleibt
   immer zusammen.
 
+* **Fahrzeit:** je Gebiet vom Marktplatz Karlsruhe zum Gebietsmittelpunkt über den öffentlichen
+  OSRM-Routendienst (Auto, ohne Verkehr); über 60 Minuten fällt weg (z. B. Kaiserslautern,
+  laut OSRM 82 Min.). Gesendet werden nur Gebietsmittelpunkte.
+
 **Live in der Akademie** (beim Öffnen der Seite):
 
 * Die bestehenden CRM-Gebiete werden geladen (Edge Function, Modus `gebiete_karte`, nur
@@ -254,6 +258,13 @@ drückt und die Rückfrage bestätigt.
   demselben Ort und haben ähnliche Noten (Spalte „Spanne“). Das beste Gebiet des Tages geht an
   den Partner mit der bisher niedrigsten Notensumme, so gleicht es sich über die Tage aus.
   Feiertage werden nicht berücksichtigt.
+* **Bestehende CRM-Gebiete löschen:** Knopf „Alle … Gebiete im CRM endgültig löschen“ (Wunsch
+  der Vertriebsleitung für einen Neustart). Rückfrage plus Eintippen von „ALLE LÖSCHEN“; gelöscht
+  werden genau die Gebiete, die auf der Seite angezeigt wurden (Edge Function, Modus
+  `gebiete_loeschen`, zuerst `DELETE /api/territories/{id}/delete/`, sonst
+  `DELETE /api/territories/{id}/`). **Nicht rückgängig zu machen** – die Hausstände im CRM
+  („nicht erneut besuchen“ usw.) sind danach weg. Die zugehörigen Zeilen in `gebiet_stand` /
+  `route_gebiet_stand` werden mit gelöscht; Routenpunkte der letzten 30 Tage bleiben.
 * **Freigabe:** legt die Gebiete des Tagesplans im CRM an (`POST /api/territories/create/`:
   Name, Umriss, Startdatum = Plantag, Status aktiv, Notiz mit Partner und Note) und weist sie auf
   Wunsch dem Partner zu (CRM-Mitarbeiter über den CRM-Namen des Partners). Namen, die es im CRM
@@ -262,7 +273,7 @@ drückt und die Rückfrage bestätigt.
   `einstellungen.gebietsplan` vermerkt, im Leitstand erscheint eine Meldung.
 
 **Einrichtung:** neue Fassung von `supabase/functions/crm-abgleich/index.ts` deployen
-(Modi `gebiete_karte` und `gebiete_anlegen`). Keine neue Tabelle nötig.
+(Modi `gebiete_karte`, `gebiete_anlegen` und `gebiete_loeschen`). Keine neue Tabelle nötig.
 
 **Vorschläge neu berechnen** (z. B. alle paar Monate), in einem leeren Arbeitsordner:
 
@@ -278,6 +289,7 @@ python3 tools/gebietsplanung/osm_lesen.py filt.osm.pbf osm.pkl
 # Marktstammdatenregister: Gesamtdatenexport (ZIP, ca. 3 GB) von marktstammdatenregister.de/MaStR/Datendownload
 python3 tools/gebietsplanung/mastr_pv.py Gesamtdatenexport_JJJJMMTT_xx.zip pv.json
 python3 tools/gebietsplanung/planen.py osm.pkl pv.json assets/data/gebietsplanung.json
+python3 tools/gebietsplanung/fahrzeit.py assets/data/gebietsplanung.json 60   # OSRM, über 60 Min. raus
 ```
 
 Danach in `akademie.js` `GP_VERSION` erhöhen. Stellschrauben stehen oben in `planen.py`

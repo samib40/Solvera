@@ -807,3 +807,6 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-gp-plan .ak-link, .ak-gp-liste .ak-link { font-weight: 700; text-align: left; }
 .ak-gp-plan tfoot td { border-top: 2px solid var(--line); }
 .ak-gp-freigabe .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.ak-gp-loeschen { border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+.ak-gefahr { color: var(--err); border-color: var(--err); }
+.ak-gefahr:hover { background: var(--err); color: #fff; }
