@@ -2336,6 +2336,17 @@
       var m = /^(.*?)\s*(\d+)\s*[.,]\s*(\d+)/.exec(n);
       if (m && Number(m[2]) === 0) { var k = gpOrtKey(m[1]); nummer[k] = Math.max(nummer[k] || 0, Number(m[3])); }
     });
+    // Namen aus dem festgelegten Plan sind vergeben; Gebiete offener Plantage sind „fest“
+    var fest = gpFest(), festI = {};
+    if (fest) fest.tage.forEach(function (t) {
+      (t.gebiete || []).forEach(function (g) {
+        var n = String(g.name || '').trim();
+        namen[klein2(n)] = true;
+        var m = /^(.*?)\s*(\d+)\s*[.,]\s*(\d+)/.exec(n);
+        if (m && Number(m[2]) === 0) { var k = gpOrtKey(m[1]); nummer[k] = Math.max(nummer[k] || 0, Number(m[3])); }
+        if (t.status === 'offen' && g.i != null) festI[g.i] = g;
+      });
+    });
     // gleicher Ortsname in zwei Gemeinden (z. B. Oberweier) → Gemeinde dazuschreiben
     var gemeindenJeOrt = {};
     GP.daten.gebiete.forEach(function (k) { var o = gpOrtKey(k.o); (gemeindenJeOrt[o] = gemeindenJeOrt[o] || {})[k.g] = true; });
@@ -2357,6 +2368,8 @@
       k.belegt = k.pt.length ? drin / k.pt.length : 0;
       k.status = k.belegt >= GP_BELEGT_AB ? 'crm' : k.e ? 'frei' : 'schwach';
       k.name = '';
+      var f = festI[k.i];
+      if (f && f.p0 && k.p[0] && f.p0[0] === k.p[0][0] && f.p0[1] === k.p[0][1]) { k.status = 'fest'; k.name = f.name; }
       if (k.status === 'frei') {
         var key = gpOrtKey(k.ortName), nr = nummer[key] || 0, name;
         do { nr++; name = k.ortName + ' 0.' + nr; } while (namen[klein2(name)]);
@@ -2376,8 +2389,25 @@
   }
   function gpAktivePartner() { return gpPartner().filter(function (p) { return !GP.aus[p.id]; }); }
 
+  /* Festgelegter Plan (einstellungen.gebietsplan, version 2): Tage mit Status offen /
+     freigegeben / uebersprungen. Abends um 18 Uhr fragt der Server per Push nach dem
+     nächsten Tag; erst das Go legt die Gebiete im CRM an und weist sie zu. */
+  function gpFest() { var g = GP.gespeichert; return g && g.version === 2 && Array.isArray(g.tage) ? g : null; }
+  function gpStandardStart() {
+    var ab = tagPlus(heuteIso(), 1), fest = gpFest();
+    if (fest && fest.tage.length) {
+      var letzter = fest.tage.map(function (t) { return t.tag; }).sort().pop();
+      if (letzter >= ab) ab = tagPlus(letzter, 1);
+    }
+    return ab;
+  }
+  function gpNaechsterTag() {
+    var fest = gpFest(), heute = heuteIso();
+    return fest ? fest.tage.filter(function (t) { return t.status === 'offen' && t.tag >= heute; }).sort(function (a, b) { return a.tag < b.tag ? -1 : 1; })[0] || null : null;
+  }
+
   function gpArbeitstage() {
-    var tage = [], d = new Date((GP.start || tagPlus(heuteIso(), 1)) + 'T12:00:00');
+    var tage = [], d = new Date((GP.start || gpStandardStart()) + 'T12:00:00');
     while (tage.length < GP.tage) {
       var w = d.getDay();
       if (w !== 0 && (w !== 6 || GP.samstag)) tage.push(isoVon(d));
@@ -2396,6 +2426,17 @@
     var summe = {}; partner.forEach(function (p) { summe[p.id] = 0; });
     var plan = [];
     GP.daten.gebiete.forEach(function (k) { k.plan = null; });
+    var alleP = gpPartner(), fest = gpFest(), nachI = {};
+    GP.daten.gebiete.forEach(function (k) { if (k.status === 'fest') nachI[k.i] = k; });
+    if (fest) fest.tage.forEach(function (t) {
+      if (t.status !== 'offen') return;
+      (t.gebiete || []).forEach(function (g) {
+        var k = nachI[g.i]; if (!k) return;
+        var p = alleP.filter(function (x) { return x.id === g.partner_id; })[0] || { id: g.partner_id, name: g.partner || '–', farbe: '#6b7280', i: 99 };
+        k.plan = { tag: t.tag, p: p, fest: true };
+        if (summe[p.id] != null) summe[p.id] += k.s;
+      });
+    });
     if (P) gpArbeitstage().forEach(function (tag) {
       if (!schlange.length) return;
       var ort = schlange[0].ok;
@@ -2466,7 +2507,7 @@
   function vGebiete() {
     if (!GP.daten && !GP.laedt && !GP.fehler) { gpLaden(); }
     var html = '<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Gebietsplanung</h1>' +
-      '<p>Vorschläge mit mindestens 250 Häusern: zuerst südlich von Karlsruhe bis Baden-Baden, danach kreisend um Karlsruhe – auch westlich über den Rhein in die Pfalz, alles höchstens eine Stunde Fahrt ab Karlsruhe. Bevorzugt werden wenig Mehrfamilienhäuser, dichte Bebauung, wenig Photovoltaik und kurze Laufwege. Bestehende CRM-Gebiete werden ausgelassen. <strong>Im CRM wird erst angelegt, wenn du unten freigibst.</strong></p></div>' +
+      '<p>Vorschläge mit mindestens 250 Häusern: zuerst südlich von Karlsruhe bis Baden-Baden, danach kreisend um Karlsruhe – auch westlich über den Rhein in die Pfalz, alles höchstens eine Stunde Fahrt ab Karlsruhe. Bevorzugt werden wenig Mehrfamilienhäuser, dichte Bebauung, wenig Photovoltaik und kurze Laufwege. Bestehende CRM-Gebiete werden ausgelassen. <strong>Die Jungs bekommen ihre Gebiete erst nach deinem Go:</strong> jeden Abend um 18 Uhr kommt eine Push-Nachricht mit den Gebieten für den nächsten Tag.</p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-neu"' + (GP.laedt ? ' disabled' : '') + '>' + ico('laden') + (GP.laedt ? 'Lädt …' : 'CRM neu abgleichen') + '</button></div>';
     if (GP.fehler) { setzen(html + '<div class="ak-hinweis">' + esc(GP.fehler) + '</div>'); return; }
     if (!GP.daten) { setzen(html + '<p class="ak-leer">Vorschläge und bestehende CRM-Gebiete werden geladen …</p>'); return; }
@@ -2476,7 +2517,7 @@
     var imCrm = alle.filter(function (k) { return k.status === 'crm'; }).length;
     var partner = gpPartner(), aktiv = gpAktivePartner();
     var geplant = [];
-    GP.plan.forEach(function (t) { t.zuw.forEach(function (z) { geplant.push(z); }); });
+    GP.plan.forEach(function (t) { t.zuw.forEach(function (z) { geplant.push(z); }); });   // nur der neue Vorschlag
     var schnitt = geplant.length ? Math.round(geplant.reduce(function (a, z) { return a + z.k.s; }, 0) / geplant.length) : 0;
 
     if (GP.crm.fehlt) {
@@ -2490,9 +2531,39 @@
       '<div class="ak-kennzahl"><div class="v">' + geplant.length + '</div><div class="k">im Tagesplan (' + GP.plan.length + ' Tage × ' + aktiv.length + ' Partner)</div></div>' +
       '<div class="ak-kennzahl"><div class="v">' + (schnitt || '–') + '</div><div class="k">Ø Note im Plan (0–100)</div></div></div>';
 
+    // Nächster Tag: Go oder überspringen
+    var fest = gpFest(), naechster = gpNaechsterTag();
+    if (fest) {
+      var offen = fest.tage.filter(function (t) { return t.status === 'offen'; }).length;
+      html += '<section class="ak-karte ak-gp-go"><div class="ak-karte-kopf"><h2>' + (naechster ? 'Gebiete für ' + esc(gpTagKurz(naechster.tag)) + ' – passt das?' : 'Festgelegter Plan') + '</h2>' +
+        '<span class="tiny">' + offen + ' Tag' + (offen === 1 ? '' : 'e') + ' warten auf dein Go</span></div>';
+      if (naechster) {
+        html += '<div class="ak-tabelle-rahmen"><table class="ak-tabelle"><thead><tr><th>Partner</th><th>Gebiet</th><th>Note</th><th>Häuser</th><th>CRM</th></tr></thead><tbody>' +
+          naechster.gebiete.map(function (g) {
+            return '<tr><td>' + esc(g.partner) + '</td><td>' + (g.i != null ? '<button type="button" class="ak-link" data-aktion="gp-zeigen" data-wert="' + g.i + '">' + esc(g.name) + '</button>' : esc(g.name)) + '</td>' +
+              '<td class="zahlen">' + (g.s || '–') + '</td><td class="zahlen">' + (g.h || '–') + '</td><td>' + (g.crm_id != null ? 'wird zugewiesen' : '<span class="muted">ohne Zuweisung</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></div>' +
+          '<div class="ak-knoepfe mt-16"><button class="btn btn-primary" type="button" data-aktion="gp-go" data-wert="' + esc(naechster.tag) + '"' + (GP.sendet || GP.crm.fehlt ? ' disabled' : '') + '>' +
+          (GP.sendet ? 'Wird angelegt …' : 'Go – Gebiete an die Jungs geben') + '</button>' +
+          '<button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-ueberspringen" data-wert="' + esc(naechster.tag) + '"' + (GP.sendet ? ' disabled' : '') + '>Tag überspringen</button></div>' +
+          '<p class="tiny mt-8">Nach dem Go werden die Gebiete im Horizon CRM angelegt, dem Partner zugewiesen und jeder bekommt eine Push-Nachricht mit seinem Gebiet. Ohne Go passiert nichts.</p>';
+      } else {
+        html += '<p class="small">Kein offener Tag mehr – unten einen neuen Tagesplan festlegen.</p>';
+      }
+      html += (GP.goErgebnis ? '<div class="ak-hinweis mt-16">' + GP.goErgebnis + '</div>' : '') +
+        '<details class="mt-16"><summary class="small">Ganzer festgelegter Plan</summary><div class="ak-tabelle-rahmen mt-8"><table class="ak-tabelle ak-gp-plan"><thead><tr><th>Tag</th><th>Status</th><th>Gebiete</th></tr></thead><tbody>' +
+        fest.tage.slice().sort(function (a, b) { return a.tag < b.tag ? -1 : 1; }).map(function (t) {
+          var st = t.status === 'freigegeben' ? '<span class="ak-tag ok">freigegeben</span>' : t.status === 'uebersprungen' ? '<span class="ak-tag">übersprungen</span>' : '<span class="ak-tag woche">wartet auf Go</span>';
+          return '<tr><td class="nowrap"><b>' + esc(gpTagKurz(t.tag)) + '</b></td><td>' + st + '</td><td>' + (t.gebiete || []).map(function (g) { return esc(g.partner) + ': ' + esc(g.name); }).join(' · ') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        (offen ? '<p class="mt-8"><button class="btn btn-ghost btn-sm" type="button" data-aktion="gp-verwerfen">Offene Tage verwerfen</button></p>' : '') + '</details>' +
+        (pushMoeglich() && !PUSH.abo ? '<p class="tiny mt-8">Auf diesem Gerät sind Benachrichtigungen aus – unter <a href="#/profil">Profil</a> einschalten, damit die Abendfrage ankommt.</p>' : '') +
+        '</section>';
+    }
+
     // Einstellungen
-    html += '<section class="ak-karte"><div class="ak-karte-kopf"><h2>Tagesplan einstellen</h2></div><div class="ak-gp-einst">' +
-      '<label class="field"><span>Erster Tag</span><input class="input" type="date" data-gp="start" value="' + esc(GP.start || tagPlus(heuteIso(), 1)) + '"></label>' +
+    html += '<section class="ak-karte' + (fest ? ' mt-24' : '') + '"><div class="ak-karte-kopf"><h2>' + (fest ? 'Weitere Tage planen' : 'Tagesplan einstellen') + '</h2></div><div class="ak-gp-einst">' +
+      '<label class="field"><span>Erster Tag</span><input class="input" type="date" data-gp="start" value="' + esc(GP.start || gpStandardStart()) + '"></label>' +
       '<label class="field"><span>Arbeitstage</span><input class="input" type="number" min="1" max="60" data-gp="tage" value="' + GP.tage + '"></label>' +
       '<label class="ak-gp-haken"><input type="checkbox" data-gp="samstag"' + (GP.samstag ? ' checked' : '') + '> Samstag mitplanen</label></div>' +
       '<p class="small mt-16"><strong>Partner:</strong></p><div class="ak-gp-partner">' + (partner.length ? partner.map(function (p) {
@@ -2516,7 +2587,7 @@
       '<p class="tiny mt-8">Klick auf ein Gebiet zeigt die Werte. Daten: © OpenStreetMap-Mitwirkende (ODbL), Geofabrik-Auszüge Regierungsbezirk Karlsruhe und Pfalz · Marktstammdatenregister der Bundesnetzagentur (dl-de/by-2-0) · Stand ' + esc(datum(GP.daten.stand + 'T12:00:00')) + '.</p></section>';
 
     // Tagesplan-Tabelle
-    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Tagesplan</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten</span></div>' +
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>' + (fest ? 'Vorschlag für weitere Tage' : 'Tagesplan') + '</h2><span class="tiny">je Partner ein Gebiet pro Tag, möglichst im selben Ort, ähnlich gute Noten</span></div>' +
       (GP.plan.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-gp-plan"><thead><tr><th>Tag</th><th>Ort</th>' +
         aktiv.map(function (p) { return '<th><i class="ak-farbe" style="background:' + p.farbe + '"></i> ' + esc(p.name) + '</th>'; }).join('') + '<th>Spanne</th></tr></thead><tbody>' +
         GP.plan.map(function (t) {
@@ -2533,7 +2604,7 @@
         : '<p class="ak-leer">' + (aktiv.length ? 'Keine freien Gebiete mehr.' : 'Mindestens einen Partner auswählen.') + '</p>') + '</section>';
 
     // Bestehende CRM-Gebiete löschen (Wunsch der Vertriebsleitung: Neustart)
-    if (GP.crm.gebiete.length && !GP.crm.fehlt) {
+    if (GP.crm.gebiete.length && !GP.crm.fehlt && !fest) {
       html += '<section class="ak-karte mt-24 ak-gp-loeschen"><h2>Bestehende CRM-Gebiete löschen</h2>' +
         '<p class="small">Löscht alle <strong>' + GP.crm.gebiete.length + ' Gebiete</strong>, die gerade im Horizon CRM stehen, <strong>endgültig</strong> – mit allen Hausständen („nicht erneut besuchen“, „kein Interesse“ …). Das lässt sich nicht rückgängig machen. ' +
         'Danach plant die Seite ohne Rücksicht auf alte Gebiete und die Nummern beginnen wieder bei 0.1.</p>' +
@@ -2544,16 +2615,16 @@
       html += '<section class="ak-karte mt-24"><h2>Bestehende CRM-Gebiete löschen</h2><div class="ak-hinweis">' + GP.loeschErgebnis + '</div></section>';
     }
 
-    // Freigabe
+    // Plan festlegen (noch nichts im CRM)
     var ohneCrm = aktiv.filter(function (p) { return p.crmId == null; });
-    html += '<section class="ak-karte mt-24 ak-gp-freigabe"><h2>Freigabe</h2>' +
-      '<p class="small">Mit „Im CRM anlegen“ werden die <strong>' + geplant.length + ' Gebiete des Tagesplans</strong> im Horizon CRM angelegt: Name, Umriss, Startdatum = Plantag, Status aktiv und eine Notiz mit Partner und Note. Die Adressen importiert das CRM selbst. Weitere Vorschläge bleiben hier stehen.</p>' +
-      '<label class="ak-gp-haken mt-8"><input type="checkbox" data-gp="zuweisen"' + (GP.zuweisen ? ' checked' : '') + '> Gebiete im CRM gleich dem jeweiligen Partner zuweisen</label>' +
+    html += '<section class="ak-karte mt-24 ak-gp-freigabe"><h2>Plan festlegen</h2>' +
+      '<p class="small">„Plan festlegen“ speichert die <strong>' + GP.plan.length + ' Tage</strong> oben – <strong>im CRM passiert dabei noch nichts.</strong> ' +
+      'Jeden Abend um 18 Uhr bekommst du eine Push-Nachricht mit den Gebieten für den nächsten Tag. Erst wenn du hier „Go“ gibst, werden sie im Horizon CRM angelegt (Name, Umriss, Startdatum = Plantag, Notiz mit Partner und Note) und den Partnern zugewiesen.</p>' +
+      '<label class="ak-gp-haken mt-8"><input type="checkbox" data-gp="zuweisen"' + (GP.zuweisen ? ' checked' : '') + '> Beim Go dem jeweiligen Partner zuweisen</label>' +
       (GP.zuweisen && ohneCrm.length ? '<p class="tiny mt-8">Ohne Zuweisung (Name im CRM nicht gefunden): ' + esc(ohneCrm.map(function (p) { return p.name; }).join(', ')) + '. Name unter Admin → CRM zuordnen.</p>' : '') +
-      '<div class="mt-16"><button class="btn btn-primary" type="button" data-aktion="gp-anlegen"' + (GP.crm.fehlt || !geplant.length || GP.sendet ? ' disabled' : '') + '>' +
-      (GP.sendet ? 'Wird angelegt …' : geplant.length + ' Gebiete im CRM anlegen') + '</button></div>' +
+      '<div class="mt-16"><button class="btn btn-primary" type="button" data-aktion="gp-festlegen"' + (GP.crm.fehlt || !geplant.length || GP.sendet ? ' disabled' : '') + '>' +
+      (fest ? GP.plan.length + ' weitere Tage festlegen' : 'Plan mit ' + GP.plan.length + ' Tagen festlegen') + '</button></div>' +
       (GP.ergebnis ? '<div class="ak-hinweis mt-16">' + GP.ergebnis + '</div>' : '') +
-      (GP.gespeichert && GP.gespeichert.angelegt_am ? '<p class="tiny mt-16">Zuletzt freigegeben: ' + datum(GP.gespeichert.angelegt_am, true) + ' von ' + esc(GP.gespeichert.von || '') + ' (' + (GP.gespeichert.anzahl || 0) + ' Gebiete).</p>' : '') +
       '</section>';
 
     // Liste
@@ -2613,44 +2684,76 @@
     }).catch(function (e) { var el = document.getElementById('ak-gp-karte'); if (el) el.innerHTML = '<p class="ak-leer">' + esc(e.message) + '</p>'; });
   }
 
-  async function gpAnlegen() {
-    var gebiete = [];
-    GP.plan.forEach(function (t, n) {
-      t.zuw.forEach(function (z) {
-        gebiete.push({
-          name: z.k.name, polygon: z.k.p, start_date: t.tag, color: z.p.farbe,
-          user_ids: GP.zuweisen && z.p.crmId != null ? [z.p.crmId] : [],
-          note: 'Solvera Gebietsplanung · Tag ' + (n + 1) + ' (' + gpTagKurz(t.tag) + ') · ' + z.p.name + ' · Note ' + z.k.s + ' · ca. ' + z.k.we + ' WE, ' + z.k.h + ' Häuser, MFH ' + gpProzent(z.k.mfh) + ', PV ' + gpProzent(z.k.pv)
-        });
-      });
+  /* Plan festlegen: nur speichern, im CRM passiert nichts. Tage, die es schon gibt und noch
+     offen sind, werden ersetzt; freigegebene Tage bleiben unangetastet. */
+  async function gpFestlegen() {
+    if (!GP.plan.length) return;
+    var neu = GP.plan.map(function (t, n) {
+      return { tag: t.tag, status: 'offen', gebiete: t.zuw.map(function (z) {
+        return { i: z.k.i, p0: z.k.p[0], name: z.k.name, polygon: z.k.p, color: z.p.farbe, s: z.k.s, h: z.k.h,
+          partner_id: z.p.id, partner: z.p.name, crm_id: GP.zuweisen && z.p.crmId != null ? z.p.crmId : null,
+          note: 'Solvera Gebietsplanung · ' + gpTagKurz(t.tag) + ' · ' + z.p.name + ' · Note ' + z.k.s + ' · ca. ' + z.k.we + ' WE, ' + z.k.h + ' Häuser, MFH ' + gpProzent(z.k.mfh) + ', PV ' + gpProzent(z.k.pv) };
+      }) };
     });
-    if (!gebiete.length) return;
-    if (!confirm(gebiete.length + ' Gebiete jetzt im Horizon CRM anlegen' + (GP.zuweisen ? ' und den Partnern zuweisen' : '') + '?\n\nErster Tag: ' + gpTagKurz(GP.plan[0].tag) + ', letzter Tag: ' + gpTagKurz(GP.plan[GP.plan.length - 1].tag))) return;
+    if (!confirm(neu.length + ' Tage festlegen (' + gpTagKurz(neu[0].tag) + ' bis ' + gpTagKurz(neu[neu.length - 1].tag) + ')?\n\nIm CRM wird noch nichts angelegt. Jeden Abend um 18 Uhr kommt die Frage für den nächsten Tag, erst nach deinem Go bekommen die Jungs ihre Gebiete.')) return;
     GP.sendet = true; GP.ergebnis = null; GP.erhalten = true; vGebiete();
-    var ok = 0, fehler = [];
     try {
-      for (var i = 0; i < gebiete.length; i += 40) {
-        var r = await D.crmAufrufen('gebiete_anlegen', { gebiete: gebiete.slice(i, i + 40) });
-        if (!r || !r.ok) throw Object.assign(new Error((r && r.meldung) || 'Anlegen fehlgeschlagen.'), { anzeigen: true });
-        ok += r.angelegt || 0;
-        (r.ergebnis || []).forEach(function (e) { if (!e.ok) fehler.push(e.name + ': ' + e.meldung); });
-      }
-      try {
-        await D.einstellungSpeichern('gebietsplan', { angelegt_am: new Date().toISOString(), von: name(S.profil), anzahl: ok,
-          tage: GP.plan.map(function (t) { return { tag: t.tag, gebiete: t.zuw.map(function (z) { return { name: z.k.name, partner: z.p.name, note: z.k.s }; }) }; }) });
-      } catch (e2) { /* Plan-Notiz ist nur zur Info */ }
-      GP.ergebnis = '<strong>' + ok + ' von ' + gebiete.length + ' Gebieten im CRM angelegt.</strong>' +
-        (fehler.length ? '<br>Nicht angelegt:<br>' + fehler.map(esc).join('<br>') : '');
-      toast(ok + ' Gebiete im CRM angelegt.');
+      var aktuell = await D.einstellung('gebietsplan').catch(function () { return null; });
+      var plan = aktuell && aktuell.version === 2 && Array.isArray(aktuell.tage) ? aktuell : { version: 2, tage: [], gefragt: {} };
+      var tage = {}; neu.forEach(function (t) { tage[t.tag] = true; });
+      var konflikt = plan.tage.filter(function (t) { return tage[t.tag] && t.status === 'freigegeben'; });
+      if (konflikt.length) throw Object.assign(new Error('Für ' + konflikt.map(function (t) { return gpTagKurz(t.tag); }).join(', ') + ' sind schon Gebiete freigegeben – bitte einen späteren ersten Tag wählen.'), { anzeigen: true });
+      plan.tage = plan.tage.filter(function (t) { return !tage[t.tag]; }).concat(neu).sort(function (a, b) { return a.tag < b.tag ? -1 : 1; });
+      plan.festgelegt_am = new Date().toISOString(); plan.von = name(S.profil);
+      await D.einstellungSpeichern('gebietsplan', plan);
+      GP.gespeichert = plan; GP.start = null;
+      GP.ergebnis = '<strong>' + neu.length + ' Tage festgelegt.</strong> Die erste Frage kommt am Abend vor dem ' + esc(gpTagKurz(neu[0].tag)) + ' um 18 Uhr' +
+        (neu[0].tag === tagPlus(heuteIso(), 1) && new Date().getHours() >= 18 ? ' – für morgen kannst du oben direkt Go geben' : '') + '.';
+      toast(neu.length + ' Tage festgelegt.');
+      gpAufbereiten(); gpPlanen();
     } catch (e) {
-      GP.ergebnis = '<strong>Fehler:</strong> ' + esc(e && e.anzeigen ? e.message : 'Anlegen fehlgeschlagen.') + (ok ? '<br>Bis dahin angelegt: ' + ok + '.' : '');
+      GP.ergebnis = '<strong>Fehler:</strong> ' + esc(e && e.anzeigen ? e.message : 'Speichern fehlgeschlagen.');
+    }
+    GP.sendet = false; GP.erhalten = true;
+    if (pfad()[1] === 'gebiete') vGebiete();
+  }
+
+  /* Go des Admins (oder Tag überspringen): der Server legt die Gebiete des Tages im CRM an,
+     weist sie zu und schickt den Partnern eine Push-Nachricht. */
+  async function gpGo(tag, ueberspringen) {
+    var t = (gpFest() || { tage: [] }).tage.filter(function (x) { return x.tag === tag; })[0];
+    if (!t) return;
+    if (!confirm(ueberspringen ? gpTagKurz(tag) + ' überspringen? Die Gebiete dieses Tages werden nicht vergeben.'
+      : 'Go für ' + gpTagKurz(tag) + '?\n\n' + t.gebiete.map(function (g) { return g.partner + ': ' + g.name; }).join('\n') + '\n\nDie Gebiete werden jetzt im CRM angelegt und zugewiesen.')) return;
+    GP.sendet = true; GP.goErgebnis = null; GP.erhalten = true; vGebiete();
+    var erg;
+    try {
+      var r = await D.crmAufrufen('gebiete_freigeben', { tag: tag, ueberspringen: !!ueberspringen });
+      if (!r || !r.ok) throw Object.assign(new Error((r && r.meldung) || 'Fehlgeschlagen.'), { anzeigen: true });
+      var fehler = (r.ergebnis || []).filter(function (e) { return !e.ok; });
+      erg = ueberspringen ? gpTagKurz(tag) + ' übersprungen.'
+        : '<strong>' + gpTagKurz(tag) + ': ' + (r.angelegt || 0) + ' Gebiete im CRM angelegt und zugewiesen.</strong>' + (r.push ? ' ' + r.push + ' Push-Nachricht' + (r.push === 1 ? '' : 'en') + ' an die Partner.' : '') +
+          (fehler.length ? '<br>' + fehler.map(function (e) { return esc(e.name + ': ' + e.meldung); }).join('<br>') : '');
+      toast(ueberspringen ? 'Tag übersprungen.' : 'Gebiete vergeben.');
+    } catch (e) {
+      erg = '<strong>Fehler:</strong> ' + esc(e && e.anzeigen ? e.message : 'Fehlgeschlagen.');
     }
     GP.sendet = false;
-    var erg = GP.ergebnis;
-    GP.daten = null;           // neu laden: die neuen Gebiete sind jetzt CRM-Bestand
+    GP.daten = null;           // neu laden: Plan-Status und CRM-Bestand
     await gpLaden();
-    GP.ergebnis = erg; GP.erhalten = true;
+    GP.goErgebnis = erg; GP.erhalten = true;
     if (pfad()[1] === 'gebiete') vGebiete();
+  }
+
+  async function gpVerwerfen() {
+    if (!confirm('Alle noch offenen Tage des festgelegten Plans verwerfen? Freigegebene Tage bleiben.')) return;
+    var aktuell = await D.einstellung('gebietsplan').catch(function () { return null; });
+    if (!aktuell || aktuell.version !== 2) return;
+    aktuell.tage = aktuell.tage.filter(function (t) { return t.status !== 'offen'; });
+    await D.einstellungSpeichern('gebietsplan', aktuell);
+    GP.gespeichert = aktuell; GP.start = null;
+    gpAufbereiten(); gpPlanen(); GP.erhalten = true; vGebiete();
+    toast('Offene Tage verworfen.');
   }
 
   async function gpLoeschen() {
@@ -3102,7 +3205,10 @@
     'gp-neu': function () { GP.daten = null; GP.ergebnis = null; vGebiete(); },
     'gp-ansicht': function (el) { GP.ansicht = el.getAttribute('data-wert'); GP.erhalten = true; vGebiete(); },
     'gp-alle': function () { GP.alle = true; GP.erhalten = true; vGebiete(); },
-    'gp-anlegen': function () { return gpAnlegen(); },
+    'gp-festlegen': function () { return gpFestlegen(); },
+    'gp-go': function (el) { return gpGo(el.getAttribute('data-wert'), false); },
+    'gp-ueberspringen': function (el) { return gpGo(el.getAttribute('data-wert'), true); },
+    'gp-verwerfen': function () { return gpVerwerfen(); },
     'gp-loeschen': function () { return gpLoeschen(); },
     'gp-zeigen': function (el) {
       GP.gewaehlt = Number(el.getAttribute('data-wert'));
