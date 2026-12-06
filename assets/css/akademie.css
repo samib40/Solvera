@@ -791,3 +791,22 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 @keyframes ak-feier-karte { from { transform: scale(.7) translateY(30px); opacity: 0; } }
 @keyframes ak-pokal { 0% { transform: scale(0) rotate(-30deg); } 60% { transform: scale(1.15) rotate(8deg); } 100% { transform: scale(1) rotate(0); } }
 @media (prefers-reduced-motion: reduce) { .ak-feier, .ak-feier-karte, .ak-feier-pokal { animation: none; } }
+
+/* ---------- Gebietsplanung (Admin) ---------- */
+.ak-gp-einst { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; margin-top: 12px; }
+.ak-gp-einst .field { display: grid; gap: 6px; margin: 0; font-size: .84rem; font-weight: 650; color: var(--txt-2); }
+.ak-gp-einst .input { width: auto; min-width: 150px; padding-block: 9px; }
+.ak-gp-einst input[type="number"] { min-width: 90px; width: 90px; }
+.ak-gp-haken { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; font-weight: 600; cursor: pointer; padding-block: 9px; }
+.ak-gp-haken input { width: 18px; height: 18px; accent-color: var(--brass); }
+.ak-gp-partner { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.ak-gp-karte { height: min(70vh, 640px); }
+.ak-gp-plan td, .ak-gp-liste td { vertical-align: top; }
+.ak-gp-plan small { display: block; color: var(--txt-3); font-size: .76rem; margin-top: 2px; white-space: nowrap; }
+.ak-gp-plan th .ak-farbe { vertical-align: middle; }
+.ak-gp-plan .ak-link, .ak-gp-liste .ak-link { font-weight: 700; text-align: left; }
+.ak-gp-plan tfoot td { border-top: 2px solid var(--line); }
+.ak-gp-freigabe .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.ak-gp-loeschen { border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+.ak-gefahr { color: var(--err); border-color: var(--err); }
+.ak-gefahr:hover { background: var(--err); color: #fff; }
