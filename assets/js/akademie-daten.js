@@ -958,7 +958,7 @@
       crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
         var s = laden();
-        if (modus === 'jarvis') return { ok: true, antwort: null, grund: 'demo' };
+        if (modus === 'jarvis' || modus === 'stimme') return { ok: true, antwort: null, grund: 'demo' };
         if (modus === 'uebertragen') return { ok: true, tag: '', termine: [{ zeit: '10:00', berater: 'Biagio Tarantini', uebertragen_am: jetzt() }, { zeit: '13:30', berater: 'Nico Sandhaas', uebertragen_am: null }] };
         if (modus === 'callcenter') return { ok: true, berater: ['Biagio Tarantini', 'Stefan Pezzarossa', 'Marvin Wichmann', 'Nico Sandhaas'], termine: demoTermine().termine };
         if (modus === 'gebiete_karte') {
