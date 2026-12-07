@@ -18,7 +18,8 @@
 //                             Gebietsplanung als Routenpunkte (Zeit, Koordinaten,
 //                             Status, wer) – ohne Adresse, Löschung nach 30 Tagen
 //    { "modus": "callcenter", "von": "JJJJ-MM-TT", "bis": "…" }
-//    { "modus": "leads" }        neue Leads seit dem letzten Lauf → Meldung + Push (jede Minute)
+//    { "modus": "leads" }        neue Leads seit dem letzten Lauf → Meldung + Push (jede Minute),
+//                             dazu automatische Terminbestätigung per E-Mail für neue Termine
 //    { "modus": "push_test" }    Test-Benachrichtigung an alle Geräte
 //    { "modus": "uebertragen", "tag": "JJJJ-MM-TT" }   an Verkauf übertragen? (Standard: morgen)
 //    { "modus": "uebertragen_ausfuehren", "tag": "JJJJ-MM-TT" }   alle offenen Termine des Tages an Verkauf übertragen
@@ -507,6 +508,39 @@ async function pushen(titel: string, text: string, nur: (abo: any) => boolean = 
   return ok;
 }
 
+/* Automatische Terminbestätigung: jeder NEUE Termin (angelegt nach dem Einschalten,
+   einstellungen.termin_bestaetigung = { aktiv, ab }) bekommt einmal die Bestätigungs-
+   E-Mail des CRM (wie der Knopf „Bestätigung senden“). 3 Minuten Wartezeit, damit
+   niemand doppelt sendet; schon bestätigte, abgesagte und vergangene Termine nicht. */
+async function bestaetigungenSenden(token: string) {
+  const st = (await db('einstellungen?select=wert&schluessel=eq.termin_bestaetigung'))?.[0]?.wert;
+  if (!st?.aktiv || !st.ab) return { aktiv: false };
+  const jetzt = Date.now();
+  const termine = (await termineHolen(token, berlinDatum(jetzt), berlinDatum(jetzt + 120 * 86400000)))
+    .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.confirmation_sent_at && !t.cancel_active
+      && t.created_at && new Date(t.created_at).getTime() >= new Date(st.ab).getTime()
+      && jetzt - new Date(t.created_at).getTime() >= 3 * 60000
+      && new Date(t.scheduled_at).getTime() > jetzt)
+    .slice(0, 10);
+  let gesendet = 0, fehler = 0;
+  for (const t of termine) {
+    if (!(await einmalig(`bestaetigung-${t.id}`))) continue;
+    try {
+      const r = await fetch(`${CRM}/api/appointments/${t.id}/send-confirmation/`, { method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => null);
+      if (r.ok) gesendet++;
+      else {
+        fehler++;
+        await db('meldungen', { methode: 'POST', daten: { art: 'bestaetigung', text:
+          `Terminbestätigung für ${t.lead_name || t.lead_readable_id} (${ortszeit(t.scheduled_at).datum.split('-').reverse().join('.')} ${ortszeit(t.scheduled_at).zeit} Uhr) konnte nicht gesendet werden: ${String(j?.message || 'Status ' + r.status).slice(0, 160)}` } });
+      }
+    } catch (e) { fehler++; console.error('bestaetigung', t.id, e); }
+  }
+  if (gesendet || fehler) console.log('bestaetigungen', { gesendet, fehler });
+  return { aktiv: true, gesendet, fehler };
+}
+
 async function neueLeadsPruefen(token: string) {
   const heute = berlinHeute().datum;
   const leads = (await alleLeads(token, heute))
@@ -989,7 +1023,9 @@ Deno.serve(async (req) => {
     const token = await crmAnmelden();
 
     if (body.modus === 'leads') {
-      return antwort({ ok: true, modus: 'leads', ...(await neueLeadsPruefen(token)) });
+      const ergebnis = await neueLeadsPruefen(token);
+      const bestaetigung = await bestaetigungenSenden(token).catch((e) => ({ fehler: String(e?.message || e) }));
+      return antwort({ ok: true, modus: 'leads', ...ergebnis, bestaetigung });
     }
 
     if (body.modus === 'push_test') {

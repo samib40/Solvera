@@ -231,6 +231,10 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - Fällt ein Berater aus: im Callcenter-Kalender in seiner Spalte „Alle X übergeben an …“ wählen (oder in der Anrufliste je Termin „Berater ändern“). Die Edge Function (`modus: "berater_wechseln"`, `termin_ids`, `berater`) setzt im CRM per `PATCH /api/appointments/{id}/update/` den neuen `assigned_to_id` (Namen aus `/api/appointments/assignable-users/`).
 - Knopf „Alle X an Verkauf übertragen“ über der Anrufliste: überträgt alle offenen Termine des gewählten Tages (`uebertragen_ausfuehren` mit `tag`).
 
+### Automatische Terminbestätigung (E-Mail an den Kunden)
+- Jede Minute (mit `modus: "leads"`) prüft die Edge Function neue Termine im CRM: angelegt nach dem Einschalten, mindestens 3 Minuten alt, nicht abgesagt, in der Zukunft, noch keine Bestätigung. Dafür wird einmal `POST /api/appointments/{id}/send-confirmation/` ausgelöst (wie der CRM-Knopf, Standardvorlage). Fehler (z. B. keine E-Mail-Adresse) erscheinen unter Meldungen.
+- Schalter: `einstellungen.termin_bestaetigung = {"aktiv": true, "ab": "<Zeitpunkt>"}`; ausschalten mit `"aktiv": false`.
+
 ### Jarvis-Stimme
 - Menschliche Stimme über die Server-Funktion (`modus: 'stimme'`): Secret `ELEVENLABS_API_KEY` (bevorzugt, optional `ELEVENLABS_STIMME` = Voice-ID) oder `OPENAI_API_KEY` (optional `OPENAI_STIMME`, Standard `nova`) in Supabase → Edge Functions → Secrets.
 - Wiedergabe per Web Audio; der Mund folgt der echten Lautstärke. Ohne Schlüssel spricht die Browser-/iPad-Stimme (am besten „Anna (Premium)“ in den iPad-Einstellungen laden).
