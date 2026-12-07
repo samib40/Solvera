@@ -909,10 +909,16 @@
   function jvTag(n) { return tagPlus(heuteIso(), n); }
   function jvTermine(tag) {
     // jüngstes Briefing, das Termine für diesen Tag enthält (morgens: heute+morgen, abends: morgen+übermorgen)
-    var mit = (J.briefings || []).filter(function (x) { return x.daten && Array.isArray(x.daten.termine); });
+    // jüngstes Briefing, dessen Kalenderzeitraum diesen Tag abdeckt (neu: 7 Tage, ältere Briefings: 1–2 Tage)
+    var mit = (J.briefings || []).filter(function (x) { return x.daten && Array.isArray(x.daten.termine) && jvAbdeckung(x) >= tag; });
     if (!mit.length) return null;
-    var b = mit.filter(function (x) { return x.daten.termine.some(function (t) { return t.tag === tag; }); })[0] || mit[0];
+    var b = mit[0];
     return b.daten.termine.filter(function (t) { return t.tag === tag; }).sort(function (a, c) { return String(a.von).localeCompare(String(c.von)); });
+  }
+  function jvAbdeckung(b) {
+    var bis = b.daten && b.daten.bis; if (/^\d{4}-\d{2}-\d{2}$/.test(bis || '')) return bis;
+    var d = new Date(b.erstellt_am).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+    return tagPlus(d, b.art === 'abend' ? 2 : 1);
   }
   function jvMails() { var b = (J.briefings || []).filter(function (x) { return x.daten && x.daten.mails; })[0]; return b ? { b: b, m: b.daten.mails } : null; }
   function jvLeads() {
@@ -995,6 +1001,20 @@
     return 'Sie haben ' + wort + ' ' + (l.length === 1 ? 'einen Termin' : l.length + ' Termine') + ': ' +
       jvListe(l.map(function (t) { return 'um ' + jvUhrzeit(t.von) + ' ' + (t.titel || 'ein Termin') + (t.ort ? ', ' + t.ort : ''); })) + '.';
   }
+  function jvTermineWoche() {
+    var tage = [], letzter = null;
+    for (var n = 1; n <= 7; n++) {
+      var l = jvTermine(jvTag(n)); if (l === null) break;
+      letzter = n; if (l.length) tage.push({ n: n, l: l });
+    }
+    if (letzter === null) return 'Für die nächsten Tage habe ich noch keinen Kalender. Der kommt mit dem nächsten Briefing.';
+    var wort = function (n) { return n === 1 ? 'Morgen' : n === 2 ? 'Übermorgen' : 'Am ' + new Date(jvTag(n) + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long' }); };
+    var bisWort = wort(letzter).replace(/^Am /, '').replace(/^Morgen$/, 'morgen').replace(/^Übermorgen$/, 'übermorgen');
+    if (!tage.length) return 'Bis einschließlich ' + bisWort + ' haben Sie keine Termine im Kalender.' + (letzter < 7 ? ' Weiter reicht mein Kalender gerade noch nicht.' : '');
+    return tage.map(function (t) {
+      return wort(t.n) + ': ' + jvListe(t.l.map(function (x) { return (x.von && x.von !== 'ganztägig' ? 'um ' + jvUhrzeit(x.von) + ' ' : 'ganztägig ') + (x.titel || 'ein Termin') + (x.ort ? ', ' + x.ort : ''); })) + '.';
+    }).join(' ') + ' Sonst ist bis ' + bisWort + ' nichts eingetragen.' + (letzter < 7 ? ' Weiter reicht mein Kalender gerade noch nicht.' : '');
+  }
   function jvMailsSagen(kurz) {
     var x = jvMails(); if (!x) return 'Zu Ihren E-Mails habe ich noch kein Briefing. Das kommt morgens um sieben und abends um viertel vor sieben.';
     var w = x.m.wichtig || [];
@@ -1068,6 +1088,7 @@
     if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, Instagram und TikTok, den Leads von heute oder dieser Woche, wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
     if (/wie spät|uhrzeit|wieviel uhr|wie viel uhr/.test(t)) return 'Es ist ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     if (/welcher tag|datum|den wievielten/.test(t)) return 'Heute ist ' + new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + '.';
+    if (/übermorgen|woche|nächsten tage|kommenden tage|demnächst|sonst noch/.test(t) && /termin|kalender|steht|an\b|vor|geplant|los/.test(t) && !/lead|mail|video|insta|tiktok/.test(t)) return jvTermineWoche();
     if ((morgen || heute) && /steht.*an|ist.*los|vor mir|geplant|plan/.test(t)) return jvTermineSagen(morgen ? 1 : 0);
     if (/briefing|überblick|zusammenfass|steht.*an|was gibt.?s neues|lagebericht|status/.test(t)) return jvBriefingText();
     if (/insta|tiktok|tik tok|social|reel|video|aufrufe|views|follower|beitr|gepostet|hochgeladen/.test(t)) return jvSocialSagen(/insta/.test(t) ? 'instagram' : /tik ?tok/.test(t) ? 'tiktok' : '');
