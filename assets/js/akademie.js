@@ -1209,19 +1209,23 @@
   async function jvFrage(f) {
     f = String(f || '').trim(); if (!f) return;
     jvIch(f); J.verlauf.push({ rolle: 'ich', text: f });
-    var lokal = jvLokal(f);
-    var antwort = lokal;
-    if (!lokal && J.ki !== false) {
-      jvZustand('denkt');
+    var lokal = null; try { lokal = jvLokal(f); } catch (e) { lokal = null; }
+    var antwort = null, nr = J.frageNr = (J.frageNr || 0) + 1;
+    // Jede Frage geht an Claude (mit allen Zahlen der Seite und der lokal berechneten Antwort als Grundlage).
+    // Ohne Schlüssel oder bei einem Fehler antwortet Jarvis selbst.
+    if (J.ki !== false) {
+      jvZustand('denkt'); jvUntertitel('Einen Moment …', true);
       try {
-        var r = await D.crmAufrufen('jarvis', { frage: f, verlauf: J.verlauf.slice(-11, -1), kontext: jvKontext() });
+        var k = jvKontext(); k.vorberechnet = lokal;
+        var r = await D.crmAufrufen('jarvis', { frage: f, verlauf: J.verlauf.slice(-13, -1), kontext: k });
         if (r && r.antwort) { antwort = r.antwort; J.ki = true; }
-        else if (r && (r.grund === 'kein_schluessel' || r.grund === 'demo')) J.ki = false;
+        else if (r && (r.grund === 'kein_schluessel' || r.grund === 'demo' || r.grund === 'schluessel_ungueltig')) J.ki = false;
       } catch (e) { /* unten Ersatzantwort */ }
+      if (nr !== J.frageNr) return;                       // inzwischen neue Frage gestellt
     }
-    if (!antwort) antwort = J.ki === false
+    if (!antwort) antwort = lokal || (J.ki === false
       ? 'Das kann ich noch nicht beantworten. Fragen Sie mich nach Terminen, E-Mails, Leads, dem Team oder dem Verkauf – oder sagen Sie „Briefing“.'
-      : 'Da gab es gerade ein Problem mit meiner Verbindung. Versuchen Sie es bitte gleich noch einmal.';
+      : 'Da gab es gerade ein Problem mit meiner Verbindung. Versuchen Sie es bitte gleich noch einmal.');
     J.verlauf.push({ rolle: 'jarvis', text: antwort });
     if (J.verlauf.length > 30) J.verlauf = J.verlauf.slice(-30);
     jvSagen(antwort);
