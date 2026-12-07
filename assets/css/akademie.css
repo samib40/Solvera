@@ -960,3 +960,11 @@ body.jv-tv .jv-untertitel { min-height: 2.2em; }
 .jv-verkauf .jv-knopf[disabled] { opacity: .6; }
 .ak-cc-wechsel { display: block; width: 100%; min-height: 0; padding: 4px 8px; margin: 4px 0 6px; font-size: .78rem; border-radius: 8px; }
 .ak-cc-liste .ak-cc-wechsel { max-width: 190px; }
+.jv-mail { margin: 0 0 10px; position: relative; z-index: 1; display: grid; gap: 8px; }
+.jv-mail label { display: grid; gap: 4px; font-size: .78rem; color: var(--jv-txt-2); }
+.jv-mail .input, .jv-mail .textarea { width: 100%; font-size: .95rem; background: rgba(255, 255, 255, .06); color: var(--jv-txt); border-color: var(--jv-linie); }
+.jv-mail .input::placeholder { color: var(--jv-txt-2); }
+.jv-mail .btn-ghost { color: var(--jv-txt); border-color: var(--jv-linie); }
+.jv-mail .textarea { min-height: 180px; resize: vertical; }
+.jv-mail-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.jv-mail .btn-primary { background: var(--jv-gold); border-color: var(--jv-gold); color: #17140d; }

@@ -960,6 +960,7 @@
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
         var s = laden();
         if (modus === 'jarvis' || modus === 'stimme') return { ok: true, antwort: null, grund: 'demo' };
+        if (modus === 'mail_entwurf') return { ok: true, entwurf: { an_name: 'Max Muster', an_email: '', betreff: 'Termin morgen', text: 'Hallo Max,\n\nbitte sei morgen pünktlich um 10 Uhr da.\n\nViele Grüße\nSami', hinweis: '' } };
         if (modus === 'uebertragen_ausfuehren') return { ok: true, modus: modus, tag: '', uebertragen: 1, schon: 1, fehler: 0, ergebnisse: [{ zeit: '13:30', berater: 'Nico Sandhaas', ergebnis: 'ok' }] };
         if (modus === 'uebertragen') return { ok: true, tag: '', termine: [{ zeit: '10:00', berater: 'Biagio Tarantini', uebertragen_am: jetzt() }, { zeit: '13:30', berater: 'Nico Sandhaas', uebertragen_am: null }] };
         if (modus === 'berater_wechseln') {

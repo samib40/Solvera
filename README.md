@@ -225,6 +225,10 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 ### Jarvis-Intelligenz
 - Mit Secret `ANTHROPIC_API_KEY` geht jede Frage an Claude (Denkaufwand „medium“, Websuche für aktuelle Themen); die Seite schickt alle Zahlen (Termine, Mails, Leads, `team_zahlen` je Partner, Social Media) und ihre eigene vorberechnete Antwort mit. Ohne Schlüssel oder bei Fehlern antwortet Jarvis selbst.
 
+### E-Mail-Entwürfe mit Alissa
+- „Schreib Biagio eine Mail, dass …“ → Edge Function `modus: "mail_entwurf"` (Claude) liefert Empfänger, Betreff und Text; Adressen aus `profile` und `einstellungen.mail_kontakte` (wird gefüllt, wenn Sami eine Adresse im Entwurf einträgt und die Mail öffnet).
+- Karte „E-Mail-Entwurf“ (bearbeitbar), Änderungen per Sprache („mach sie kürzer“). „In Mail-App öffnen“ öffnet einen `mailto:`-Link – gesendet wird nur, wenn Sami in der Mail-App auf Senden tippt. Die Seite selbst sendet nichts.
+
 ### An Verkauf übertragen (Knopf)
 - Karte „Verkauf morgen“ auf der Jarvis-Startseite: zeigt alle Berater-Termine von morgen (✅ übertragen, ⏳ offen) und den Knopf „Alle an Verkauf übertragen“.
 - Der Knopf ruft die Edge Function mit `modus: "uebertragen_ausfuehren"` auf: für jeden offenen Termin `POST /api/leads/{id}/push-to-sales/` im CRM. Abgesagte, schon übertragene und Nicht-Berater-Termine werden übersprungen; Jarvis sagt danach, wie viele übertragen wurden und wo es Fehler gab. Optional `tag: "JJJJ-MM-TT"`, sonst morgen.
