@@ -381,6 +381,7 @@
       crmAufrufen: function (modus, extra) {
         return angemeldet('/functions/v1/crm-abgleich', { methode: 'POST', daten: Object.assign({ modus: modus }, extra || {}) });
       },
+      jarvisBriefings: function () { return db('jarvis_briefings?select=*&order=erstellt_am.desc&limit=6'); },
       terminStatus: function () { return db('termin_status?select=*'); },
       terminStatusSetzen: function (id, felder) {
         return db('termin_status?on_conflict=termin_id', { methode: 'POST', daten: Object.assign({ termin_id: id, aktualisiert_am: new Date().toISOString() }, felder),
@@ -930,9 +931,24 @@
         });
         return punkte.filter(function (x) { return darf(k, 'routen') || x.nutzer_id === k.id; });
       },
+      jarvisBriefings: async function () {
+        mussAdmin();
+        var h = new Date(), m = new Date(h.getTime() + 86400000);
+        var tag = function (d) { return d.toISOString().slice(0, 10); };
+        return [{ id: 1, art: 'morgen', erstellt_am: new Date(h.getTime() - 3 * 3600000).toISOString(),
+          text: 'Heute zwei wichtige Mails: Energieplus schickt die Abrechnung für November, und ein Bewerber fragt nach einem Probetag. Dazu acht Werbemails.',
+          daten: { termine: [
+            { tag: tag(h), von: '10:00', bis: '11:00', titel: 'Steuerberater', ort: 'Karlsruhe' },
+            { tag: tag(m), von: '09:30', bis: '10:00', titel: 'Teambesprechung', ort: 'Büro' },
+            { tag: tag(m), von: '14:00', bis: '15:00', titel: 'Gespräch Energieplus', ort: 'Google Meet' }],
+            mails: { wichtig: [{ von: 'Energieplus', betreff: 'Abrechnung November', worum: 'Die Provisionsabrechnung für November liegt bei.', todo: 'prüfen' },
+              { von: 'Bewerber', betreff: 'Probetag', worum: 'Fragt nach einem Probetag nächste Woche.', todo: 'antworten' }], info: [{ von: 'Indeed', betreff: 'Rechnung' }], werbung: 8 } } }];
+      },
       crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
         var s = laden();
+        if (modus === 'jarvis') return { ok: true, antwort: null, grund: 'demo' };
+        if (modus === 'uebertragen') return { ok: true, tag: '', termine: [{ zeit: '10:00', berater: 'Biagio Tarantini', uebertragen_am: jetzt() }, { zeit: '13:30', berater: 'Nico Sandhaas', uebertragen_am: null }] };
         if (modus === 'callcenter') return { ok: true, berater: ['Biagio Tarantini', 'Stefan Pezzarossa', 'Marvin Wichmann', 'Nico Sandhaas'], termine: demoTermine().termine };
         if (modus === 'gebiete_karte') {
           /* Beispiel: ein paar bestehende CRM-Gebiete (nur Namen, ohne Umriss) und die Partner als CRM-Mitarbeiter */

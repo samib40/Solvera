@@ -120,7 +120,11 @@
     telefon: '<path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
     karte: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
     auto: '<path d="M5 17h14M6 17v2M18 17v2M3 13l2-6h14l2 6v4H3Z"/><circle cx="7.5" cy="14" r="1"/><circle cx="16.5" cy="14" r="1"/>',
-    mehr: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
+    mehr: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+    mikro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+    vollbild: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    jarvis: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+    ohr: '<path d="M6 9a6 6 0 1 1 12 0c0 3-2 4-3 5.5S14 18 12 19.5 9 21 8 20M9 9a3 3 0 0 1 6 0"/>'
   };
   function ico(n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICO[n] + '</svg>';
@@ -302,7 +306,8 @@
     var abrNeu = !istAdmin() && S.abrechnungen ? S.abrechnungen.filter(function (a) { return !a.gesehen_am; }).length : 0;
     var mOffen = S.mitteilungen && !istAdmin() ? S.mitteilungen.filter(function (m) { return fuerMich(m) && !meineGelesen(m.id); }).length : 0;
     var P = {
-      start: ['', 'home', 'Übersicht', h === ''],
+      start: istAdmin() ? ['', 'jarvis', 'Jarvis', h === ''] : ['', 'home', 'Übersicht', h === ''],
+      leitstand: ['admin/leitstand', 'tacho', 'Leitstand', h === 'admin' && p[1] === 'leitstand'],
       dashboard: ['dashboard', 'tacho', 'Dashboard', h === 'dashboard'],
       lektionen: ['lektionen', 'buch', 'Lektionen', h === 'lektionen' || h === 'lektion'],
       neuigkeiten: ['neuigkeiten', 'megafon', 'Neuigkeiten' + (neu ? ' <span class="ak-zahl">' + neu + '</span>' : ''), h === 'neuigkeiten' || h === 'beitrag'],
@@ -323,7 +328,7 @@
     };
     /* Reihenfolge: Admin nach Wunsch der Vertriebsleitung, Partner wie gehabt */
     var reihe = istAdmin()
-      ? ['start', 'team', 'partner', 'routen', 'gebiete', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'dashboard', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
+      ? ['start', 'leitstand', 'team', 'partner', 'routen', 'gebiete', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
       : ['start'].concat(darf('team') ? ['team'] : [], darf('routen') ? ['routen'] : [],
           ['dashboard', 'lektionen', 'abrechnungen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil']);
     var punkte = reihe.map(function (k) { return P[k]; });
@@ -354,7 +359,7 @@
     tabs.innerHTML = haupt.map(function (k) {
       var x = P[k], z = zahl(k);
       return '<a href="#/' + x[0] + '"' + (x[3] ? ' class="is-active" aria-current="page"' : '') + '>' + ico(x[1]) +
-        (z ? '<span class="ak-zahl">' + z + '</span>' : '') + '<span>' + TAB_KURZ[k] + '</span></a>';
+        (z ? '<span class="ak-zahl">' + z + '</span>' : '') + '<span>' + (k === 'start' && istAdmin() ? 'Jarvis' : TAB_KURZ[k]) + '</span></a>';
     }).join('') +
       '<button type="button" data-aktion="nav-mehr" aria-expanded="' + offen + '" aria-controls="ak-mehr"' + (restAktiv ? ' class="is-active"' : '') + '>' + ico('mehr') +
       (restZahl ? '<span class="ak-zahl">' + restZahl + '</span>' : '') + '<span>Mehr</span></button>';
@@ -579,6 +584,7 @@
       leadSeit = neu[neu.length - 1].erstellt_am;
       if (leadTonAn()) kaching();
       leadHinweis(neu);
+      jvLeadsMelden(neu);
     } catch (e) { /* still weiter */ }
   }
   function leadHinweis(neu) {
@@ -809,6 +815,417 @@
     } catch (err) { if (w) w.close(); fehlerZeigen(err); }
   }
 
+  /* ---------- Jarvis: Sprachassistent auf der Startseite der Vertriebsleitung ---------- */
+  var J = {
+    zustand: 'bereit', verlauf: [], briefings: null, verkauf: null, punkte: null, ki: null,
+    dauerhaft: false, tv: false, wach: null, erk: null, erkLaeuft: false, wartetBis: 0,
+    pegel: 0, ziel: 0, raf: null, blinzeln: 0, stimmen: [], poll: null, geladenAm: 0,
+    untertitel: '', ich: ''
+  };
+  var JV_SPEICHER = 'solvera-jarvis';
+  function jvEinst() { try { return JSON.parse(localStorage.getItem(JV_SPEICHER) || '{}'); } catch (e) { return {}; } }
+  function jvEinstSetzen(k, v) { try { var e = jvEinst(); e[k] = v; localStorage.setItem(JV_SPEICHER, JSON.stringify(e)); } catch (e2) { /* egal */ } }
+  function jvAktiv() { return !!document.getElementById('jv'); }
+  function jvErkennungDa() { return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+
+  function vJarvis() {
+    var v = jvEinst();
+    var stimmen = jvStimmenListe();
+    setzen('<section class="jv" id="jv" data-zustand="' + J.zustand + '">' +
+      '<div class="jv-oben"><div class="jv-zeit"><strong id="jv-uhr"></strong><span id="jv-datum"></span></div>' +
+      '<div class="jv-status"><i></i><span id="jv-status-text"></span></div>' +
+      '<button class="jv-tv-aus" type="button" data-aktion="jv-tv" aria-label="TV-Modus beenden">✕</button></div>' +
+      '<div class="jv-mitte"><canvas id="jv-gesicht" class="jv-gesicht" width="480" height="560" aria-hidden="true"></canvas>' +
+      '<p class="jv-untertitel" id="jv-untertitel" aria-live="polite"></p><p class="jv-ich" id="jv-ich"></p></div>' +
+      '<div class="jv-steuer">' +
+      '<button class="jv-mikro" type="button" data-aktion="jv-mikro" aria-label="Mit Jarvis sprechen">' + ico('mikro') + '</button>' +
+      '<form class="jv-eingabe" data-form="jarvis" autocomplete="off"><input class="input" name="frage" placeholder="Oder hier tippen … z. B. „Was steht morgen an?“" aria-label="Frage an Jarvis"><button class="btn btn-ghost btn-sm" type="submit">Fragen</button></form>' +
+      '<div class="jv-knoepfe">' +
+      '<button class="jv-knopf' + (J.dauerhaft ? ' an' : '') + '" type="button" data-aktion="jv-dauerhaft">' + ico('ohr') + '<span>Immer zuhören <small>„Jarvis, …“</small></span></button>' +
+      '<button class="jv-knopf" type="button" data-aktion="jv-briefing">' + ico('jarvis') + '<span>Briefing</span></button>' +
+      '<button class="jv-knopf" type="button" data-aktion="jv-tv">' + ico('vollbild') + '<span>TV-Modus</span></button>' +
+      '</div></div>' +
+      '<div class="jv-karten" id="jv-karten"></div>' +
+      '<details class="jv-einst"><summary>Einstellungen</summary><div class="jv-einst-inhalt">' +
+      '<label>Stimme <select class="select" data-jv-stimme>' + (stimmen.length ? stimmen.map(function (s) {
+        return '<option value="' + esc(s.name) + '"' + (v.stimme === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') : '<option>Standard</option>') + '</select></label>' +
+      '<label class="jv-check"><input type="checkbox" data-jv-leads' + (v.leadsSagen === false ? '' : ' checked') + '> Neue Leads ansagen</label>' +
+      '<label class="jv-check"><input type="checkbox" data-jv-auto' + (v.autoBriefing === false ? '' : ' checked') + '> Morgens und abends automatisch vorlesen (TV-Modus)</label>' +
+      '<p class="tiny">Tipp fürs iPad am Fernseher: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre „Nie“, Gerät ans Ladekabel. ' +
+      (jvErkennungDa() ? '' : '<strong>Dieser Browser unterstützt keine Spracheingabe – bitte Safari oder Chrome verwenden.</strong> ') +
+      'Sprache wird vom Browser bzw. Apple/Google erkannt; Jarvis hört nur zu, solange „Immer zuhören“ an ist oder Sie das Mikrofon antippen.</p></div></details>' +
+      '</section>');
+    document.body.classList.toggle('jv-tv', J.tv);
+    jvUhr(); jvStatus(); jvUntertitel(J.untertitel || jvBegruessung(), true); jvIch(J.ich);
+    jvKarten(); jvLaden(false); jvZeichnenStarten();
+    if (!J.poll) J.poll = setInterval(function () { if (jvAktiv()) { jvUhr(); if (Date.now() - J.geladenAm > 5 * 60000) jvLaden(true); } }, 15000);
+  }
+  function jvBegruessung() {
+    var h = new Date().getHours();
+    return (h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend') + ', ' + (S.profil.vorname || 'Sami') + '. Wie kann ich helfen?';
+  }
+  function jvUhr() {
+    var u = document.getElementById('jv-uhr'); if (!u) return;
+    var d = new Date();
+    u.textContent = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('jv-datum').textContent = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  function jvZustand(z) {
+    J.zustand = z; var el = document.getElementById('jv'); if (el) el.setAttribute('data-zustand', z); jvStatus();
+  }
+  function jvStatus() {
+    var t = document.getElementById('jv-status-text'); if (!t) return;
+    t.textContent = { bereit: J.dauerhaft ? 'Hört auf „Jarvis“' : 'Bereit', hoert: 'Hört zu …', denkt: 'Denkt nach …', spricht: 'Spricht' }[J.zustand] || '';
+    var k = document.querySelector('[data-aktion="jv-dauerhaft"]'); if (k) k.classList.toggle('an', J.dauerhaft);
+  }
+  function jvUntertitel(t, still) { J.untertitel = t; var el = document.getElementById('jv-untertitel'); if (el) { el.textContent = t; if (!still) { el.classList.remove('neu'); void el.offsetWidth; el.classList.add('neu'); } } }
+  function jvIch(t) { J.ich = t; var el = document.getElementById('jv-ich'); if (el) el.textContent = t ? '„' + t + '“' : ''; }
+
+  /* --- Daten --- */
+  async function jvLaden(still) {
+    J.geladenAm = Date.now();
+    var heute = new Date(heuteIso() + 'T00:00:00');
+    var auf = [
+      D.jarvisBriefings().then(function (r) { J.briefings = r || []; }).catch(function () { if (J.briefings === null) J.briefings = []; }),
+      D.crmAufrufen('uebertragen').then(function (r) { J.verkauf = r && r.termine ? r.termine : []; }).catch(function () { if (J.verkauf === null) J.verkauf = []; }),
+      D.routenPunkte(heute.toISOString(), new Date(heute.getTime() + 86400000).toISOString()).then(function (r) { J.punkte = r || []; }).catch(function () { if (J.punkte === null) J.punkte = []; })
+    ];
+    if (!S.crmZahlen.length && !S.crmFehlt) auf.push(D.crmZahlen().then(function (r) { S.crmZahlen = r || []; }).catch(function () {}));
+    await Promise.all(auf);
+    jvKarten();
+    if (still) jvAutoBriefing();
+  }
+  function jvTag(n) { return tagPlus(heuteIso(), n); }
+  function jvTermine(tag) {
+    // jüngstes Briefing, das Termine für diesen Tag enthält (morgens: heute+morgen, abends: morgen+übermorgen)
+    var mit = (J.briefings || []).filter(function (x) { return x.daten && Array.isArray(x.daten.termine); });
+    if (!mit.length) return null;
+    var b = mit.filter(function (x) { return x.daten.termine.some(function (t) { return t.tag === tag; }); })[0] || mit[0];
+    return b.daten.termine.filter(function (t) { return t.tag === tag; }).sort(function (a, c) { return String(a.von).localeCompare(String(c.von)); });
+  }
+  function jvMails() { var b = (J.briefings || []).filter(function (x) { return x.daten && x.daten.mails; })[0]; return b ? { b: b, m: b.daten.mails } : null; }
+  function jvLeads() {
+    var heute = heuteIso(), d = new Date(heute + 'T12:00:00'), mo = tagPlus(heute, -((d.getDay() + 6) % 7));
+    var partner = {}; S.profile.forEach(function (p) { partner[p.id] = p; });
+    var tag = {}, woche = {}, tagSumme = 0, wocheQ = 0;
+    S.crmZahlen.forEach(function (c) {
+      var n = name(partner[c.nutzer_id]) || '?';
+      if (c.datum === heute) { tag[n] = (tag[n] || 0) + c.leads; tagSumme += c.leads; }
+      if (c.datum >= mo && c.datum <= heute) { var q = (c.werte && c.werte.status && c.werte.status.Qualifiziert) || 0; woche[n] = (woche[n] || 0) + q; wocheQ += q; }
+    });
+    return { tag: tag, tagSumme: tagSumme, woche: woche, wocheQ: wocheQ, stand: S.crmZahlen.reduce(function (m, c) { return c.aktualisiert_am > m ? c.aktualisiert_am : m; }, '') };
+  }
+  function jvTeam() {
+    var t = {};
+    (J.punkte || []).forEach(function (x) {
+      var k = x.nutzer_id || x.crm_name; var z = t[k] = t[k] || { name: rtName(x), haeuser: 0, letzte: x.zeit };
+      z.haeuser++; if (x.zeit > z.letzte) z.letzte = x.zeit;
+    });
+    return Object.keys(t).map(function (k) { var z = t[k]; z.minuten = Math.round((Date.now() - new Date(z.letzte).getTime()) / 60000); return z; });
+  }
+  function jvKontext() {
+    var m = jvMails();
+    return {
+      termine_heute: jvTermine(jvTag(0)), termine_morgen: jvTermine(jvTag(1)),
+      emails: m ? { stand: m.b.erstellt_am, zusammenfassung: m.b.text, wichtig: m.m.wichtig || [], info: m.m.info || [], werbung: m.m.werbung || 0 } : null,
+      leads: jvLeads(), team_heute: jvTeam(),
+      verkauf_morgen: (J.verkauf || []).map(function (t) { return { zeit: t.zeit, berater: t.berater, uebertragen: !!t.uebertragen_am }; }),
+      offene_meldungen: S.meldungen.filter(function (x) { return !x.gelesen; }).slice(0, 15).map(function (x) { return { art: x.art, text: x.text, zeit: x.erstellt_am }; })
+    };
+  }
+  function jvKarten() {
+    var el = document.getElementById('jv-karten'); if (!el) return;
+    var tm = jvTermine(jvTag(1)), th = jvTermine(jvTag(0)), m = jvMails(), l = jvLeads();
+    var tListe = function (l2) { return l2 && l2.length ? '<ul>' + l2.slice(0, 5).map(function (t) { return '<li><b>' + esc(t.von || '') + '</b> ' + esc(t.titel || '') + '</li>'; }).join('') + '</ul>' : '<p>Keine Termine.</p>'; };
+    var offen = (J.verkauf || []).filter(function (t) { return !t.uebertragen_am; }).length;
+    el.innerHTML =
+      '<div class="jv-karte"><small>' + ico('kalender') + 'Heute</small>' + (th === null ? '<p>Kalender folgt mit dem nächsten Briefing.</p>' : tListe(th)) + '</div>' +
+      '<div class="jv-karte"><small>' + ico('kalender') + 'Morgen</small>' + (tm === null ? '<p>Kalender folgt mit dem nächsten Briefing.</p>' : tListe(tm)) + '</div>' +
+      '<div class="jv-karte"><small>' + ico('brief') + 'E-Mails</small>' + (m ? '<p><b>' + (m.m.wichtig || []).length + '</b> wichtig · ' + (m.m.info || []).length + ' Info · ' + (m.m.werbung || 0) + ' Werbung</p><p class="tiny">Stand ' + relativ(m.b.erstellt_am) + '</p>' : '<p>Noch kein Briefing.</p>') + '</div>' +
+      '<div class="jv-karte"><small>' + ico('pokal') + 'Leads</small><p><b>' + fmt(l.tagSumme) + '</b> heute · <b>' + fmt(l.wocheQ) + '</b> qualifiziert diese Woche</p>' +
+      (J.verkauf ? '<p class="tiny">Verkauf morgen: ' + J.verkauf.length + ' Termine' + (offen ? ', ' + offen + ' nicht übertragen' : ', alle übertragen') + '</p>' : '') + '</div>';
+  }
+
+  /* --- Befehle --- */
+  function jvListe(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' und ' + a[a.length - 1]; }
+  function jvUhrzeit(t) { return String(t || '').replace(/^0(\d)/, '$1') + ' Uhr'; }
+  function jvTermineSagen(n) {
+    var tag = jvTag(n), l = jvTermine(tag), wort = n === 0 ? 'heute' : n === 1 ? 'morgen' : 'am ' + new Date(tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long' });
+    if (l === null) return 'Ihren Kalender bekomme ich mit dem nächsten Briefing. Im Moment habe ich dazu noch keine Daten.';
+    if (!l.length) return 'Sie haben ' + wort + ' keine Termine im Kalender.';
+    return 'Sie haben ' + wort + ' ' + (l.length === 1 ? 'einen Termin' : l.length + ' Termine') + ': ' +
+      jvListe(l.map(function (t) { return 'um ' + jvUhrzeit(t.von) + ' ' + (t.titel || 'ein Termin') + (t.ort ? ', ' + t.ort : ''); })) + '.';
+  }
+  function jvMailsSagen(kurz) {
+    var x = jvMails(); if (!x) return 'Zu Ihren E-Mails habe ich noch kein Briefing. Das kommt morgens um sieben und abends um viertel vor sieben.';
+    var w = x.m.wichtig || [];
+    var s = 'Stand ' + relativ(x.b.erstellt_am) + ': ' + (w.length ? (w.length === 1 ? 'eine wichtige E-Mail' : w.length + ' wichtige E-Mails') : 'keine wichtigen E-Mails') +
+      ((x.m.werbung || 0) ? ' und ' + x.m.werbung + ' Werbung oder Spam' : '') + '. ';
+    if (!kurz) s += w.slice(0, 5).map(function (m) { return (m.von || 'Jemand') + ': ' + (m.worum || m.betreff || '') + (m.todo ? ' Zu tun: ' + m.todo + '.' : ''); }).join(' ');
+    return s.trim();
+  }
+  function jvLeadsSagen(woche) {
+    var l = jvLeads();
+    if (woche) {
+      var b = Object.keys(l.woche).filter(function (k) { return l.woche[k]; }).sort(function (a, c) { return l.woche[c] - l.woche[a]; });
+      return 'Diese Woche ' + (l.wocheQ === 1 ? 'ist es ein qualifizierter Lead.' : 'sind es ' + l.wocheQ + ' qualifizierte Leads.') + (b.length ? ' Vorne: ' + jvListe(b.slice(0, 3).map(function (k) { return k.split(' ')[0] + ' mit ' + l.woche[k]; })) + '.' : '');
+    }
+    var t = Object.keys(l.tag).sort(function (a, c) { return l.tag[c] - l.tag[a]; });
+    return (l.tagSumme ? 'Heute ' + (l.tagSumme === 1 ? 'ein Lead' : l.tagSumme + ' Leads') + ': ' + jvListe(t.map(function (k) { return k.split(' ')[0] + ' ' + l.tag[k]; })) + '.' : 'Heute ist im Abgleich noch kein Lead eingegangen.') +
+      ' Diese Woche ' + (l.wocheQ === 1 ? 'einer' : l.wocheQ) + ' qualifiziert.';
+  }
+  function jvTeamSagen() {
+    var t = jvTeam();
+    if (!t.length) return 'Heute hat noch niemand ein Haus in der Gebietsplanung angeklickt.';
+    var aktiv = t.filter(function (z) { return z.minuten < 20; }), pause = t.filter(function (z) { return z.minuten >= 20; });
+    return 'Heute unterwegs: ' + t.length + ' Leute, zusammen ' + t.reduce(function (a, z) { return a + z.haeuser; }, 0) + ' Häuser. ' +
+      (aktiv.length ? 'Gerade aktiv: ' + jvListe(aktiv.map(function (z) { return z.name.split(' ')[0]; })) + '. ' : '') +
+      (pause.length ? 'Seit einer Weile nichts mehr von ' + jvListe(pause.map(function (z) { return z.name.split(' ')[0]; })) + '.' : '');
+  }
+  function jvVerkaufSagen() {
+    if (!J.verkauf) return 'Die Verkaufstermine lade ich noch.';
+    if (!J.verkauf.length) return 'Für morgen stehen beim Verkauf keine Termine.';
+    var offen = J.verkauf.filter(function (t) { return !t.uebertragen_am; });
+    return 'Morgen hat der Verkauf ' + J.verkauf.length + ' Termine. ' + (offen.length
+      ? (offen.length === 1 ? 'Einer ist' : offen.length + ' sind') + ' noch nicht übertragen: ' + jvListe(offen.map(function (t) { return jvUhrzeit(t.zeit) + ' bei ' + String(t.berater || '').split(' ')[0]; })) + '.'
+      : 'Alle sind an den Verkauf übertragen.');
+  }
+  function jvBriefingText() {
+    var h = new Date().getHours(), abend = h >= 15;
+    var s = (h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend') + ', ' + (S.profil.vorname || 'Sami') + '. ';
+    s += jvTermineSagen(abend ? 1 : 0) + ' ' + jvMailsSagen(false) + ' ' + jvLeadsSagen(false) + ' ';
+    if (abend) s += jvVerkaufSagen(); else if (jvTeam().length) s += jvTeamSagen();
+    return s.replace(/\s+/g, ' ').trim();
+  }
+  function jvLokal(f) {
+    var t = f.toLowerCase();
+    var morgen = /morgen/.test(t) && !/guten morgen/.test(t), heute = /heute/.test(t), woche = /woche/.test(t);
+    if (/^(danke|vielen dank|dankeschön)/.test(t)) return 'Sehr gern.';
+    if (/^(hallo|hi|hey|servus|guten (morgen|tag|abend))\W*$/.test(t)) return jvBegruessung();
+    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, den Leads von heute oder dieser Woche, wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
+    if (/wie spät|uhrzeit|wieviel uhr|wie viel uhr/.test(t)) return 'Es ist ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
+    if (/welcher tag|datum|den wievielten/.test(t)) return 'Heute ist ' + new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + '.';
+    if ((morgen || heute) && /steht.*an|ist.*los|vor mir|geplant|plan/.test(t)) return jvTermineSagen(morgen ? 1 : 0);
+    if (/briefing|überblick|zusammenfass|steht.*an|was gibt.?s neues|lagebericht|status/.test(t)) return jvBriefingText();
+    if (/übertrag|verkauf/.test(t)) return jvVerkaufSagen();
+    if (/termin|kalender|was hab ich|was habe ich/.test(t)) return jvTermineSagen(morgen ? 1 : 0);
+    if (/mail|post|posteingang|nachricht/.test(t)) return jvMailsSagen(/kurz|wie viele/.test(t));
+    if (/lead|abschl|qualifiziert/.test(t)) return jvLeadsSagen(woche && !heute);
+    if (/team|unterwegs|wer läuft|wer ist draußen|jungs|feierabend/.test(t)) return jvTeamSagen();
+    return null;
+  }
+  async function jvFrage(f) {
+    f = String(f || '').trim(); if (!f) return;
+    jvIch(f); J.verlauf.push({ rolle: 'ich', text: f });
+    var lokal = jvLokal(f);
+    var antwort = lokal;
+    if (!lokal && J.ki !== false) {
+      jvZustand('denkt');
+      try {
+        var r = await D.crmAufrufen('jarvis', { frage: f, verlauf: J.verlauf.slice(-11, -1), kontext: jvKontext() });
+        if (r && r.antwort) { antwort = r.antwort; J.ki = true; }
+        else if (r && (r.grund === 'kein_schluessel' || r.grund === 'demo')) J.ki = false;
+      } catch (e) { /* unten Ersatzantwort */ }
+    }
+    if (!antwort) antwort = J.ki === false
+      ? 'Das kann ich noch nicht beantworten. Fragen Sie mich nach Terminen, E-Mails, Leads, dem Team oder dem Verkauf – oder sagen Sie „Briefing“.'
+      : 'Da gab es gerade ein Problem mit meiner Verbindung. Versuchen Sie es bitte gleich noch einmal.';
+    J.verlauf.push({ rolle: 'jarvis', text: antwort });
+    if (J.verlauf.length > 30) J.verlauf = J.verlauf.slice(-30);
+    jvSagen(antwort);
+  }
+
+  /* --- Sprechen --- */
+  function jvStimmenListe() {
+    if (!('speechSynthesis' in window)) return [];
+    var alle = speechSynthesis.getVoices().filter(function (v) { return /^de/i.test(v.lang); });
+    J.stimmen = alle; return alle;
+  }
+  function jvStimme() {
+    var l = J.stimmen.length ? J.stimmen : jvStimmenListe(), w = jvEinst().stimme;
+    var gewaehlt = l.filter(function (v) { return v.name === w; })[0];
+    if (gewaehlt) return gewaehlt;
+    var vorlieben = [/premium|erweitert|enhanced/i, /markus|yannick|viktor|martin|helmut|conrad|google deutsch/i, /anna|helena|petra/i];
+    for (var i = 0; i < vorlieben.length; i++) { var t = l.filter(function (v) { return vorlieben[i].test(v.name); })[0]; if (t) return t; }
+    return l[0] || null;
+  }
+  if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = function () {
+    jvStimmenListe();
+    var sel = document.querySelector('[data-jv-stimme]');
+    if (sel && J.stimmen.length && sel.options.length <= 1) { var w = jvEinst().stimme; sel.innerHTML = J.stimmen.map(function (s) { return '<option value="' + esc(s.name) + '"' + (w === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join(''); }
+  };
+  function jvSagen(text) {
+    jvUntertitel(text);
+    if (!('speechSynthesis' in window)) { jvZustand('bereit'); return; }
+    jvErkennungStop();
+    speechSynthesis.cancel();
+    var saetze = text.match(/[^.!?]+[.!?]*/g) || [text], stimme = jvStimme(), rest = saetze.length;
+    jvZustand('spricht');
+    saetze.forEach(function (satz) {
+      var u = new SpeechSynthesisUtterance(satz.trim());
+      u.lang = 'de-DE'; if (stimme) u.voice = stimme; u.rate = 1.02; u.pitch = 0.92;
+      u.onboundary = function () { J.ziel = 0.6 + Math.random() * 0.4; };
+      u.onend = u.onerror = function () { if (--rest <= 0) jvFertig(); };
+      speechSynthesis.speak(u);
+    });
+    clearTimeout(jvSagen.t); jvSagen.t = setTimeout(function () { if (J.zustand === 'spricht' && !speechSynthesis.speaking) jvFertig(); }, 1500 + text.length * 120);
+  }
+  function jvFertig() { J.ziel = 0; jvZustand('bereit'); if (J.dauerhaft) setTimeout(jvErkennungStart, 350); }
+
+  /* --- Zuhören --- */
+  function jvErkennungStart(einmal) {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Dieser Browser unterstützt keine Spracheingabe. Bitte Safari oder Chrome verwenden – oder tippen Sie die Frage ein.', true); return; }
+    if (J.erkLaeuft || J.zustand === 'spricht' || J.zustand === 'denkt' || !jvAktiv()) return;
+    var r = new SR(); J.erk = r;
+    r.lang = 'de-DE'; r.interimResults = true; r.continuous = !einmal; r.maxAlternatives = 1;
+    r.onstart = function () { J.erkLaeuft = true; if (einmal) jvZustand('hoert'); };
+    r.onresult = function (ev) {
+      var zwischen = '', final = '';
+      for (var i = ev.resultIndex; i < ev.results.length; i++) { var x = ev.results[i][0].transcript; if (ev.results[i].isFinal) final += x; else zwischen += x; }
+      var ganz = (final || zwischen).trim();
+      if (einmal) { if (ganz) jvIch(ganz); if (final) { r.onend = null; r.stop(); J.erkLaeuft = false; jvFrage(final); } return; }
+      var treffer = /\b(jarvis|javis|dschawis|tschawis|service)\b[\s,.!:]*(.*)$/i.exec(ganz);
+      if (treffer || Date.now() < J.wartetBis) {
+        jvZustand('hoert'); jvIch(treffer ? treffer[2] : ganz);
+        if (!final) return;
+        var befehl = treffer ? treffer[2].trim() : final.trim();
+        if (befehl.length < 3) { J.wartetBis = Date.now() + 8000; jvBestaetigen(); return; }
+        J.wartetBis = 0; r.onend = null; r.stop(); J.erkLaeuft = false; jvFrage(befehl);
+      }
+    };
+    r.onerror = function (ev) {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        J.dauerhaft = false; jvStatus(); toast('Mikrofon ist nicht erlaubt. Bitte in den Browser-Einstellungen das Mikrofon für diese Seite freigeben.', true);
+      }
+    };
+    r.onend = function () {
+      J.erkLaeuft = false;
+      if (J.zustand === 'hoert') jvZustand('bereit');
+      if (J.dauerhaft && jvAktiv() && J.zustand === 'bereit') setTimeout(jvErkennungStart, 300);
+    };
+    try { r.start(); } catch (e) { J.erkLaeuft = false; }
+  }
+  function jvErkennungStop() { if (J.erk) { J.erk.onend = null; try { J.erk.abort(); } catch (e) { /* egal */ } } J.erkLaeuft = false; }
+  function jvBestaetigen() {
+    // kurzer Ton statt Sprache, damit das Mikrofon offen bleibt
+    try {
+      var c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(c.destination);
+      g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.2, c.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.25);
+      o.start(); o.stop(c.currentTime + 0.3);
+    } catch (e) { /* egal */ }
+    jvUntertitel('Ja?');
+  }
+
+  /* --- Wach bleiben, TV-Modus, Automatik --- */
+  async function jvWachHalten() {
+    if (!('wakeLock' in navigator) || J.wach) return;
+    try { J.wach = await navigator.wakeLock.request('screen'); J.wach.addEventListener('release', function () { J.wach = null; }); } catch (e) { /* z. B. Akku-Sparmodus */ }
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && J.tv) { jvWachHalten(); if (J.dauerhaft && jvAktiv()) jvErkennungStart(); }
+  });
+  function jvTv(an) {
+    J.tv = an; document.body.classList.toggle('jv-tv', an);
+    var d = document.documentElement;
+    if (an) {
+      window.scrollTo(0, 0); jvWachHalten();
+      var f = d.requestFullscreen || d.webkitRequestFullscreen; if (f) { try { var p = f.call(d); if (p && p.catch) p.catch(function () {}); } catch (e) { /* iPhone: kein Vollbild */ } }
+      if (!J.dauerhaft && jvErkennungDa()) { J.dauerhaft = true; jvStatus(); }
+      if (J.dauerhaft) jvErkennungStart();
+    } else {
+      if (J.wach) { J.wach.release().catch(function () {}); J.wach = null; }
+      var x = document.exitFullscreen || document.webkitExitFullscreen; if (x && (document.fullscreenElement || document.webkitFullscreenElement)) { try { x.call(document); } catch (e) { /* egal */ } }
+    }
+  }
+  function jvAutoBriefing() {
+    if (!J.tv || jvEinst().autoBriefing === false || !J.briefings || !J.briefings.length) return;
+    var b = J.briefings.filter(function (x) { return x.art === 'morgen' || x.art === 'abend'; })[0]; if (!b) return;
+    var gesagt = jvEinst().gesagt || 0;
+    if (b.id <= gesagt) return;
+    jvEinstSetzen('gesagt', b.id);
+    if (Date.now() - new Date(b.erstellt_am).getTime() > 3 * 3600000) return; // nur frische Briefings
+    if (J.zustand !== 'bereit') return;
+    fanfare(); setTimeout(function () { jvSagen(jvBriefingText()); }, 1200);
+  }
+  window.addEventListener('hashchange', function () {
+    setTimeout(function () {
+      if (jvAktiv()) return;
+      if (J.tv) jvTv(false);
+      jvErkennungStop(); if ('speechSynthesis' in window && J.zustand === 'spricht') speechSynthesis.cancel();
+      J.zustand = 'bereit';
+    }, 0);
+  });
+  function jvLeadsMelden(neu) {
+    if (!jvAktiv() || jvEinst().leadsSagen === false || J.zustand !== 'bereit') return;
+    var namen = neu.map(function (m) { var t = /^(.+?) hat/.exec(m.text || ''); return t ? t[1].split(' ')[0] : ''; }).filter(Boolean);
+    setTimeout(function () { jvSagen(namen.length ? 'Glückwunsch! Neuer Lead von ' + jvListe(namen.slice(0, 3)) + '.' : 'Glückwunsch, ein neuer Lead ist eingegangen.'); }, 1400);
+  }
+
+  /* --- Gesicht: Punktraster, gezeichnet auf Canvas --- */
+  function jvZeichnenStarten() {
+    if (J.raf) cancelAnimationFrame(J.raf);
+    var cv = document.getElementById('jv-gesicht'); if (!cv) return;
+    var ctx = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    var W = 0, H = 0, spalten = 44, zeilen = 52, start = performance.now(), naechstesBlinzeln = 2500, rauschen = [];
+    for (var i = 0; i < spalten * zeilen; i++) rauschen.push(Math.random());
+    function groesse() {
+      var r = cv.getBoundingClientRect(); if (!r.width) return;
+      W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    function ellipse(x, y, cx, cy, rx, ry) { var a = (x - cx) / rx, b = (y - cy) / ry; return a * a + b * b; }
+    function bild(t) {
+      if (!document.getElementById('jv-gesicht')) { J.raf = null; return; }
+      if (cv.getBoundingClientRect().width !== W) groesse();
+      var ms = t - start, z = J.zustand;
+      if (z === 'spricht' && Math.random() < 0.18) J.ziel = 0.25 + Math.random() * 0.75;
+      if (z !== 'spricht') J.ziel = 0;
+      J.pegel += (J.ziel - J.pegel) * (J.ziel > J.pegel ? 0.45 : 0.18);
+      if (ms > naechstesBlinzeln) { J.blinzeln = 1; naechstesBlinzeln = ms + 2500 + Math.random() * 4000; }
+      J.blinzeln = Math.max(0, J.blinzeln - 0.12);
+      var auf = 1 - Math.sin(Math.min(1, J.blinzeln) * Math.PI);
+      var dreh = Math.sin(ms / 2300) * 0.035 + (z === 'hoert' ? 0.03 : 0), nick = Math.sin(ms / 3100) * 0.02;
+      var farbe = z === 'hoert' ? [140, 220, 255] : z === 'denkt' ? [200, 170, 255] : [232, 196, 104];
+      var puls = z === 'denkt' ? 0.75 + 0.25 * Math.sin(ms / 180) : 1;
+      var scan = ((ms / 2200) % 1.6) - 0.3;
+      ctx.clearRect(0, 0, W, H);
+      var zelle = Math.min(W / spalten, H / zeilen), ox = (W - zelle * spalten) / 2, oy = (H - zelle * zeilen) / 2;
+      for (var r = 0; r < zeilen; r++) {
+        for (var c = 0; c < spalten; c++) {
+          var x = (c + 0.5) / spalten * 2 - 1, y = ((r + 0.5) / zeilen * 2 - 1) * 1.18;
+          var fx = x - dreh, fy = y - nick;
+          var breite = 0.74 * (fy > 0.25 ? 1 - 0.5 * Math.pow((fy - 0.25) / 0.85, 2) : 1);
+          var kopf = ellipse(fx, fy, 0, -0.02, breite, 0.98);
+          var b = 0;
+          if (kopf < 1) {
+            b = 0.16 + 0.45 * Math.pow(kopf, 3);                       // Rand leuchtet
+            b += 0.10 * (1 - Math.abs(fx) / breite) * (fy < 0 ? 1 : 0.6); // leichte Wölbung
+            var aug = Math.min(ellipse(fx, fy, -0.3, -0.12, 0.15, 0.08 * auf + 0.008), ellipse(fx, fy, 0.3, -0.12, 0.15, 0.08 * auf + 0.008));
+            if (aug < 1) b = 0.95; else if (aug < 1.9) b = Math.max(b, 0.42);
+            var braue = Math.min(Math.abs(ellipse(fx, fy, -0.3, -0.18, 0.2, 0.12) - 1), Math.abs(ellipse(fx, fy, 0.3, -0.18, 0.2, 0.12) - 1));
+            if (braue < 0.18 && fy < -0.2) b = Math.max(b, 0.6);
+            if (Math.abs(fx) < 0.035 && fy > -0.05 && fy < 0.2) b = Math.max(b, 0.45);
+            if (ellipse(fx, fy, 0, 0.21, 0.1, 0.03) < 1) b = Math.max(b, 0.5);
+            var mundH = 0.018 + J.pegel * 0.11, mund = ellipse(fx, fy, 0, 0.44, 0.24 - J.pegel * 0.04, mundH);
+            if (mund < 1) b = J.pegel > 0.12 ? 0.04 : 0.8; else if (mund < 1.8) b = Math.max(b, 0.85);
+            if (Math.abs(fy - 0.38) < 0.05 && Math.abs(fx) > 0.32 && Math.abs(fx) < 0.36) b = Math.max(b, 0.3);
+          } else if (Math.abs(fx) < 0.3 && fy > 0.85) {
+            b = 0.1 * (1 - (fy - 0.85) / 0.35);
+          }
+          if (b <= 0.02) continue;
+          if (Math.abs(y - scan) < 0.06) b = Math.min(1, b + 0.35);
+          var n = rauschen[r * spalten + c]; b *= puls * (0.82 + 0.18 * Math.sin(ms / 300 + n * 40));
+          var g = zelle * (0.35 + 0.42 * Math.min(1, b));
+          ctx.fillStyle = 'rgba(' + farbe[0] + ',' + farbe[1] + ',' + farbe[2] + ',' + Math.min(1, b * 1.1).toFixed(3) + ')';
+          ctx.fillRect(ox + c * zelle + (zelle - g) / 2, oy + r * zelle + (zelle - g) / 2, g, g);
+        }
+      }
+      J.raf = requestAnimationFrame(bild);
+    }
+    groesse(); J.raf = requestAnimationFrame(bild);
+  }
+
   /* ---------- Leitstand: Startseite für Admins ---------- */
   var LS = { punkte: null, laedt: false };
   var WICHTIG = ['fahrzeit', 'feierabend', 'erinnerung'];
@@ -818,7 +1235,7 @@
       var von = new Date(heuteIso() + 'T00:00:00');
       D.routenPunkte(von.toISOString(), new Date(von.getTime() + 86400000).toISOString())
         .then(function (r) { LS.punkte = r || []; }).catch(function () { LS.punkte = []; })
-        .then(function () { LS.laedt = false; if ((pfad()[0] || '') === '') vLeitstand(); });
+        .then(function () { LS.laedt = false; if (pfad()[0] === 'admin' && pfad()[1] === 'leitstand') vLeitstand(); });
     }
     var stunde = new Date().getHours();
     var gruss = stunde < 11 ? 'Guten Morgen' : stunde < 18 ? 'Hallo' : 'Guten Abend';
@@ -866,7 +1283,7 @@
   function rtUhr(iso) { return new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
 
   function vUebersicht() {
-    if (istAdmin()) return vLeitstand();
+    if (istAdmin()) return vJarvis();
     var g = gesamtStand();
     var weiter = naechsteLektion();
     var termine = kommendeTermine().slice(0, 3);
@@ -2965,6 +3382,7 @@
         else if (p[1] === 'lektion') vLektionBearbeiten(p[2]);
         else if (p[1] === 'beitrag') vBeitragBearbeiten(p[2]);
         else if (p[1] === 'meldungen') vMeldungen();
+        else if (p[1] === 'leitstand') vLeitstand();
         else if (p[1] === 'team') vTeam();
         else if (p[1] === 'leistung') vDashboard(p[2]);
         else if (p[1] === 'bewertung') vBewertung(p[2]);
@@ -3134,6 +3552,11 @@
     toast('Notizen gespeichert.');
     geheZu('admin/leistung/' + b.nutzer_id);
   };
+  FORMULARE.jarvis = async function (form, w) {
+    var f = String(w.frage || '').trim(); if (!f) return;
+    form.elements.frage.value = ''; form.elements.frage.blur();
+    await jvFrage(f);
+  };
   FORMULARE['cc-berater'] = async function (form, w) {
     var namen = String(w.berater || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
     if (!namen.length) return formFehler(form, 'Bitte mindestens einen Berater eintragen.');
@@ -3210,6 +3633,18 @@
   }
 
   var AKTIONEN = {
+    'jv-mikro': function () {
+      if (J.zustand === 'spricht') { speechSynthesis.cancel(); jvFertig(); return; }
+      if (J.zustand === 'hoert' && !J.dauerhaft) { jvErkennungStop(); jvZustand('bereit'); return; }
+      jvErkennungStop(); J.wartetBis = 0; jvErkennungStart(true);
+    },
+    'jv-dauerhaft': function () {
+      J.dauerhaft = !J.dauerhaft; jvStatus();
+      if (J.dauerhaft) { jvErkennungStart(); toast('Jarvis hört jetzt zu. Sagen Sie z. B. „Jarvis, was steht morgen an?“'); }
+      else jvErkennungStop();
+    },
+    'jv-briefing': function () { jvIch('Briefing'); jvSagen(jvBriefingText()); },
+    'jv-tv': function () { jvTv(!J.tv); if (J.tv) jvSagen(jvBegruessung()); },
     'pw-zeigen': function (el) {
       var i = el.parentNode.querySelector('input');
       var zeigen = i.type === 'password';
@@ -3445,6 +3880,9 @@
           .catch(function (err) { e.target.checked = !e.target.checked; fehlerZeigen(err); });
       }
     }
+    if (e.target.hasAttribute('data-jv-stimme')) { jvEinstSetzen('stimme', e.target.value); jvSagen('So klinge ich jetzt.'); }
+    if (e.target.hasAttribute('data-jv-leads')) jvEinstSetzen('leadsSagen', e.target.checked);
+    if (e.target.hasAttribute('data-jv-auto')) jvEinstSetzen('autoBriefing', e.target.checked);
     if (e.target.hasAttribute('data-abr-filter')) { ABR.filter = e.target.value; vAbrechnungenAdmin(); }
     if (e.target.hasAttribute('data-cc-feld')) {
       var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};

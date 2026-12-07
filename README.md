@@ -210,6 +210,15 @@ einmal: Eintrag in `erfolge`, Push an die Geräte des Partners, Meldung + Push a
 In der App erscheint beim Öffnen eine Feier-Ansicht (Konfetti, Fanfare, hochzählender Betrag).
 Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis auf der Übersicht.
 
+### Jarvis (Sprachassistent, Startseite der Vertriebsleitung)
+
+Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das spricht (Sprachausgabe des Browsers) und zuhört (Spracherkennung von Safari/Chrome). Das frühere Dashboard ist für Admins ausgeblendet, der Leitstand liegt jetzt unter `#/admin/leitstand`.
+
+- **Befehle** (Mikrofon antippen, tippen oder bei „Immer zuhören“ mit „Jarvis, …“): Briefing, Termine heute/morgen, E-Mails, Leads heute/diese Woche, Team unterwegs, „an Verkauf übertragen?“, Uhrzeit. Diese Antworten entstehen direkt im Browser.
+- **Freie Fragen** beantwortet Claude über die Edge Function (`modus: "jarvis"`), sobald das Secret `ANTHROPIC_API_KEY` gesetzt ist (Supabase → Edge Functions → Secrets; Schlüssel von console.anthropic.com, Abrechnung nach Verbrauch). Ohne Schlüssel sagt Jarvis, was er kann.
+- **TV-Modus**: Vollbild, Bildschirm bleibt an (Screen Wake Lock), „Immer zuhören“ an, frische Morgen-/Abend-Briefings werden automatisch vorgelesen, neue Leads angesagt. Auf dem iPad zusätzlich Automatische Sperre „Nie“.
+- **Daten für E-Mails und Kalender**: Tabelle `jarvis_briefings` (`supabase/erweiterung-jarvis.sql`, nur Admins lesen). Gefüllt von zwei geplanten Claude-Aufgaben (7:13 und 18:47 Uhr) mit Gmail- und Kalender-Connector; sie lesen nur und schreiben je ein Briefing (`art`, `text`, `daten.termine`, `daten.mails`).
+
 ### Gebietsplanung (Admin)
 
 Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete mit **mindestens 250
