@@ -857,6 +857,8 @@ async function gebieteLoeschen(token: string, body: any) {
   }
   if (geloescht) await db('meldungen', { methode: 'POST', daten: { art: 'info', text: `Gebietsplanung: ${geloescht} Gebiete im CRM gelöscht.` } }).catch(() => null);
   return { geloescht, offen, fehler: fehler.slice(0, 20), fehler_anzahl: fehler.length, abgebrochen: !geloescht && fehler.length >= 3 };
+}
+
 // ---------- Jarvis (Sprachassistent der Vertriebsleitung) ----------
 const JARVIS_SYSTEM = `Du bist Jarvis, der persönliche Sprachassistent von Sami Bssiss, Inhaber von Solvera Sales (Photovoltaik-Vertrieb an der Haustür in der Region Karlsruhe, Auftraggeber Energieplus).
 Deine Antworten werden laut vorgelesen. Deshalb:
