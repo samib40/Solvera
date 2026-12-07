@@ -943,7 +943,7 @@
             { tag: tag(h), von: '10:00', bis: '11:00', titel: 'Steuerberater', ort: 'Karlsruhe' },
             { tag: tag(m), von: '09:30', bis: '10:00', titel: 'Teambesprechung', ort: 'Büro' },
             { tag: tag(m), von: '14:00', bis: '15:00', titel: 'Gespräch Energieplus', ort: 'Google Meet' }],
-            mails: { wichtig: [{ von: 'Energieplus', betreff: 'Abrechnung November', worum: 'Die Provisionsabrechnung für November liegt bei.', todo: 'prüfen' },
+            mails: { wichtig: [{ von: 'Indeed (Bewerbung von Max Beispiel)', betreff: 'Neue Bewerbung: Vertriebsmitarbeiter (m/w/d)', worum: 'Max Beispiel bewirbt sich als Vertriebler.', todo: 'antworten', antwort_an: 'max-beispiel@indeedemail.com', thread_id: 'demo123', inhalt: 'Max, 24, aus Karlsruhe, verfügbar ab Januar.' }, { von: 'Energieplus', betreff: 'Abrechnung November', worum: 'Die Provisionsabrechnung für November liegt bei.', todo: 'prüfen' },
               { von: 'Bewerber', betreff: 'Probetag', worum: 'Fragt nach einem Probetag nächste Woche.', todo: 'antworten' }], info: [{ von: 'Indeed', betreff: 'Rechnung' }], werbung: 8 } } }];
       },
       socialPosts: async function () {
@@ -960,6 +960,8 @@
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });
         var s = laden();
         if (modus === 'jarvis' || modus === 'stimme') return { ok: true, antwort: null, grund: 'demo' };
+        if (modus === 'termin_entwurf') { var mo = new Date(Date.now() + 86400000); return { ok: true, entwurf: { titel: 'Zahnarzt', datum: mo.getFullYear() + '-' + String(mo.getMonth() + 1).padStart(2, '0') + '-' + String(mo.getDate()).padStart(2, '0'), start: '14:00', ende: '15:00', bis: '', ort: '', notiz: '', hinweis: '' } }; }
+        if (modus === 'mail_entwurf') return { ok: true, entwurf: { an_name: 'Max Muster', an_email: '', betreff: 'Termin morgen', text: 'Hallo Max,\n\nbitte sei morgen pünktlich um 10 Uhr da.\n\nViele Grüße\nSami', hinweis: '' } };
         if (modus === 'uebertragen_ausfuehren') return { ok: true, modus: modus, tag: '', uebertragen: 1, schon: 1, fehler: 0, ergebnisse: [{ zeit: '13:30', berater: 'Nico Sandhaas', ergebnis: 'ok' }] };
         if (modus === 'uebertragen') return { ok: true, tag: '', termine: [{ zeit: '10:00', berater: 'Biagio Tarantini', uebertragen_am: jetzt() }, { zeit: '13:30', berater: 'Nico Sandhaas', uebertragen_am: null }] };
         if (modus === 'berater_wechseln') {
