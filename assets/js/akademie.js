@@ -928,7 +928,7 @@
     S.crmZahlen.forEach(function (c) {
       var n = name(partner[c.nutzer_id]) || '?';
       if (c.datum === heute) { tag[n] = (tag[n] || 0) + c.leads; tagSumme += c.leads; }
-      if (c.datum >= mo && c.datum <= heute) { var q = (c.werte && c.werte.status && c.werte.status.Qualifiziert) || 0; woche[n] = (woche[n] || 0) + q; wocheQ += q; }
+      if (c.datum >= mo && c.datum <= heute) { var q = crmTag(c).quali; woche[n] = (woche[n] || 0) + q; wocheQ += q; }
     });
     return { tag: tag, tagSumme: tagSumme, woche: woche, wocheQ: wocheQ, stand: S.crmZahlen.reduce(function (m, c) { return c.aktualisiert_am > m ? c.aktualisiert_am : m; }, '') };
   }
@@ -964,6 +964,14 @@
       termine_heute: jvTermine(jvTag(0)), termine_morgen: jvTermine(jvTag(1)),
       emails: m ? { stand: m.b.erstellt_am, zusammenfassung: m.b.text, wichtig: m.m.wichtig || [], info: m.m.info || [], werbung: m.m.werbung || 0 } : null,
       leads: jvLeads(), team_heute: jvTeam(),
+      team_zahlen: (function () {
+        var h = heuteIso(), d = new Date(h + 'T12:00:00'), zs = { heute: { von: h, bis: h }, woche: { von: tagPlus(h, -((d.getDay() + 6) % 7)), bis: h }, monat: { von: h.slice(0, 8) + '01', bis: h } };
+        return jvPartner().map(function (p) {
+          var o = { name: name(p), region: p.region || '' };
+          Object.keys(zs).forEach(function (k) { var w = jvWerte(p, zs[k]); o[k] = { leads: w.c.leads, qualifiziert: w.c.quali, nicht_qualifiziert: w.c.nicht, offen: w.c.offen, stornoquote: Math.round(w.c.quote), tueren: w.t.tueren, nicht_angetroffen: w.t.werte.niemand_erreicht || 0, arbeitstage: w.c.tage }; o.letzter_lead = w.letzter; });
+          return o;
+        });
+      })(),
       social: { stand: so.stand, plattformen: so.plattformen, letzte_posts: (J.social || []).slice(0, 14).map(function (x) {
         return { plattform: x.plattform, am: x.veroeffentlicht_am, typ: x.typ, text: String(x.text || '').slice(0, 120), aufrufe: x.aufrufe, reichweite: x.reichweite, likes: x.likes, kommentare: x.kommentare, shares: x.shares, gespeichert: x.gespeichert, schnitt_s: x.schnitt_s, dauer_s: x.dauer_s, voll_rate: x.voll_rate, skip_rate: x.skip_rate, neue_follower: x.neue_follower };
       }) },
@@ -1080,12 +1088,109 @@
     s += ' ' + jvSocialFehlt();
     return s.replace(/\s+/g, ' ').trim();
   }
+  /* --- Team-Fragen: dieselben Zahlen wie auf der Team-Seite --- */
+  function jvPartner() { return S.profile.filter(function (p) { return p.rolle !== 'admin' && p.status === 'aktiv'; }); }
+  function jvZeit(t) {
+    var heute = heuteIso(), d = new Date(heute + 'T12:00:00'), mo = tagPlus(heute, -((d.getDay() + 6) % 7)), m1 = heute.slice(0, 8) + '01';
+    if (/vorgestern/.test(t)) { var v = tagPlus(heute, -2); return { von: v, bis: v, wort: 'vorgestern' }; }
+    if (/gestern/.test(t)) { var g = tagPlus(heute, -1); return { von: g, bis: g, wort: 'gestern' }; }
+    if (/letzte[nr]? woche|vorige[nr]? woche|vergangene[nr]? woche/.test(t)) return { von: tagPlus(mo, -7), bis: tagPlus(mo, -1), wort: 'letzte Woche' };
+    if (/letzte[nr]? monat|vorige[nr]? monat|vergangene[nr]? monat/.test(t)) { var vm = new Date(d.getFullYear(), d.getMonth() - 1, 1); return { von: isoVon(vm), bis: tagPlus(m1, -1), wort: 'letzten Monat' }; }
+    if (/monat/.test(t)) return { von: m1, bis: heute, wort: 'diesen Monat' };
+    if (/woche/.test(t)) return { von: mo, bis: heute, wort: 'diese Woche' };
+    if (/jahr/.test(t)) return { von: heute.slice(0, 4) + '-01-01', bis: heute, wort: 'dieses Jahr' };
+    if (/heute|jetzt|bisher|gerade/.test(t)) return { von: heute, bis: heute, wort: 'heute' };
+    return null;
+  }
+  function jvImZeitraum(l, z) { return l.filter(function (x) { return x.datum >= z.von && x.datum <= z.bis; }); }
+  function jvWerte(p, z) {
+    var c = summeCrm(jvImZeitraum(crmVon(p.id), z)), tu = summeTueren(jvImZeitraum(tuerenVon(p.id), z));
+    var letzter = crmVon(p.id).reduce(function (m, b) { return b.leads && b.datum > m ? b.datum : m; }, '');
+    return { p: p, name: name(p), vor: (p.vorname || name(p)).split(' ')[0], c: c, t: tu, letzter: letzter };
+  }
+  function jvPersonFinden(t) {
+    var treffer = null, laenge = 0;
+    jvPartner().forEach(function (p) {
+      [name(p), p.vorname, p.nachname].forEach(function (n) {
+        n = String(n || '').toLowerCase().trim(); if (n.length < 3) return;
+        var re = new RegExp('(^|[^a-zäöüß])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(s|\'s)?($|[^a-zäöüß])');
+        if (re.test(t) && n.length > laenge) { treffer = p; laenge = n.length; }
+      });
+    });
+    return treffer;
+  }
+  function jvZahlWort(n, eins, mehr) { return n === 1 ? 'ein' + (eins === 'Lead' || eins === 'Haus' ? '' : 'e') + ' ' + eins : fmt(n) + ' ' + mehr; }
+  function jvTeamFrage(t) {
+    var partner = jvPartner();
+    var istTeam = /team|partner|mitarbeiter|leute|jungs|verkäufer|vertriebler|kollegen/.test(t);
+    var istLead = /lead|abschl|geschrieben|qualifiz|storno|quote/.test(t), istTuer = /tür|haus|häuser|geklingelt|klingel|angetroffen/.test(t);
+    var person = jvPersonFinden(t);
+    if (!person && !istTeam && !istLead && !istTuer) return null;
+    var z = jvZeit(t) || { von: heuteIso(), bis: heuteIso(), wort: 'heute' }, zw = z.wort;
+
+    // Eine Person
+    if (person) {
+      var w = jvWerte(person, z);
+      var tm = jvTeam().filter(function (x) { return x.name === name(person) || x.name.split(' ')[0] === w.vor; })[0];
+      var route = tm ? ' Heute ' + jvZahlWort(tm.haeuser, 'Haus', 'Häuser') + ' in der Gebietsplanung, zuletzt vor ' + (tm.minuten < 1 ? 'weniger als einer Minute' : tm.minuten + ' Minuten') + '.' : '';
+      if (/unterwegs|wo ist|draußen|pause|feierabend|aktiv/.test(t) && !istLead && !istTuer) {
+        return tm ? w.vor + ' hat heute ' + jvZahlWort(tm.haeuser, 'Haus', 'Häuser') + ' angeklickt, zuletzt vor ' + (tm.minuten < 1 ? 'weniger als einer Minute' : tm.minuten + ' Minuten') + '.' : w.vor + ' hat heute noch kein Haus in der Gebietsplanung angeklickt.';
+      }
+      var s = w.name + ' ' + zw + ': ' + jvZahlWort(w.c.leads, 'Lead', 'Leads');
+      if (w.c.leads) s += ', davon ' + fmt(w.c.quali) + ' qualifiziert' + (w.c.nicht ? ' und ' + fmt(w.c.nicht) + ' nicht qualifiziert' : '') + (w.c.offen ? ', ' + fmt(w.c.offen) + ' noch in Bearbeitung' : '') + '. Stornoquote ' + prozent(w.c.quote);
+      s += '.';
+      if (w.t.tueren) s += ' Türen: ' + fmt(w.t.tueren) + ', davon ' + fmt(w.t.werte.niemand_erreicht || 0) + ' nicht angetroffen.';
+      if (z.von !== z.bis && w.c.tage) s += ' ' + fmt(w.c.tage) + ' Arbeitstage, im Schnitt ' + String(w.c.jeTag).replace('.', ',') + ' Leads pro Tag.';
+      if (!w.c.leads) s += w.letzter ? ' Der letzte Lead war ' + tagText(w.letzter).replace(/\.$/, '') + '.' : ' Bisher hat ' + w.vor + ' noch keinen Lead.';
+      if (z.wort === 'heute') s += route;
+      return s.replace(': 0 Leads.', ': noch kein Lead.');
+    }
+    if (!partner.length) return 'Ich sehe gerade keine aktiven Partner im Team.';
+    var alle = partner.map(function (p) { return jvWerte(p, z); });
+    // heute: Türen aus der Gebietsplanung (die Türen-Statistik kommt erst mit dem Abgleich)
+    if (istTuer && z.von === heuteIso() && z.bis === z.von && !alle.some(function (w) { return w.t.tueren; })) {
+      var jt = jvTeam();
+      if (!jt.length) return 'Heute hat noch niemand ein Haus in der Gebietsplanung angeklickt.';
+      jt.sort(function (a, b) { return b.haeuser - a.haeuser; });
+      return 'Heute ' + fmt(jt.reduce(function (a, x) { return a + x.haeuser; }, 0)) + ' Häuser in der Gebietsplanung: ' + jvListe(jt.map(function (x) { return x.name.split(' ')[0] + ' ' + x.haeuser; })) + '.';
+    }
+
+    // Wie viele / wer ist im Team
+    if (/wie viele|wieviele|wer (ist|sind|gehört)|anzahl|liste/.test(t) && istTeam && !istLead && !istTuer)
+      return 'Im Team sind ' + partner.length + ' aktive Partner: ' + jvListe(alle.map(function (w) { return w.name; })) + '.';
+    // Wer hat keinen Lead / war nicht unterwegs
+    if (/keine[nr]? lead|nichts geschrieben|ohne lead|null lead|noch nichts|nicht geschrieben/.test(t)) {
+      var ohne = alle.filter(function (w) { return !w.c.leads; });
+      return ohne.length ? zw.charAt(0).toUpperCase() + zw.slice(1) + ' noch ohne Lead: ' + jvListe(ohne.map(function (w) { return w.vor; })) + '.' : zw.charAt(0).toUpperCase() + zw.slice(1) + ' hat jeder mindestens einen Lead.';
+    }
+    // Rangliste
+    var feld = istTuer ? 'tueren' : /storno|quote/.test(t) ? 'quote' : /qualifiz/.test(t) ? 'quali' : 'leads';
+    var wert = function (w) { return feld === 'tueren' ? w.t.tueren : feld === 'quote' ? w.c.quote : feld === 'quali' ? w.c.quali : w.c.leads; };
+    var rang = alle.filter(function (w) { return feld === 'quote' ? w.c.leads >= 3 : wert(w) > 0; })
+      .sort(function (a, b) { return feld === 'quote' ? wert(a) - wert(b) : wert(b) - wert(a); });
+    var nenne = function (w) { return w.vor + ' mit ' + (feld === 'quote' ? prozent(wert(w)) : fmt(wert(w))); };
+    if (/wer|meiste|beste|best|top|platz|rang|vorne|führt|schlechteste|wenigste|letzte[rn]? platz/.test(t)) {
+      if (!rang.length) return zw.charAt(0).toUpperCase() + zw.slice(1) + ' gibt es dazu noch keine Zahlen.';
+      if (/schlechteste|wenigste|hinten|letzte[rn]? platz/.test(t)) { var r2 = rang.slice().reverse(); return 'Hinten ' + zw + ': ' + jvListe(r2.slice(0, 3).map(nenne)) + '.'; }
+      var nameFeld = { leads: 'die meisten Leads', tueren: 'die meisten Türen', quali: 'die meisten qualifizierten Leads', quote: 'die niedrigste Stornoquote' }[feld];
+      return rang[0].vor + ' hat ' + zw + ' ' + nameFeld + (feld === 'quote' ? ' (' + prozent(wert(rang[0])) + ')' : ' (' + fmt(wert(rang[0])) + ')') + '.' + (rang.length > 1 ? ' Danach ' + jvListe(rang.slice(1, 3).map(nenne)) + '.' : '');
+    }
+    // Summen fürs ganze Team
+    var sc = summeCrm(jvImZeitraum(S.crmZahlen.filter(function (b) { return partner.some(function (p) { return p.id === b.nutzer_id; }); }), z));
+    var stu = alle.reduce(function (a, w) { a.t += w.t.tueren; a.n += (w.t.werte.niemand_erreicht || 0); return a; }, { t: 0, n: 0 });
+    if (istTuer) return 'Das Team hat ' + zw + ' ' + fmt(stu.t) + ' Türen gemacht, ' + fmt(stu.n) + ' davon nicht angetroffen.' + (rang.length ? ' Vorne: ' + jvListe(rang.slice(0, 3).map(nenne)) + '.' : '');
+    if (/storno|quote/.test(t)) return 'Die Stornoquote ' + zw + ' liegt bei ' + (sc.leads ? prozent(sc.quote) : 'null Prozent, es gibt noch keine Leads') + '. Die Qualifizierungsquote bei ' + (sc.bearbeitet ? prozent(sc.qualiquote) : 'noch nichts bearbeitet') + '.';
+    var top = alle.filter(function (w) { return w.c.leads; }).sort(function (a, b) { return b.c.leads - a.c.leads; });
+    if (!sc.leads) return zw.charAt(0).toUpperCase() + zw.slice(1) + ' hat das Team keine Leads.';
+    return zw.charAt(0).toUpperCase() + zw.slice(1) + ' ' + (sc.leads === 1 ? 'hat das Team einen Lead' : 'hat das Team ' + fmt(sc.leads) + ' Leads') + ', davon ' + fmt(sc.quali) + ' qualifiziert' +
+      (sc.offen ? ' und ' + fmt(sc.offen) + ' noch in Bearbeitung' : '') + '. ' + (top.length ? 'Vorne: ' + jvListe(top.slice(0, 3).map(function (w) { return w.vor + ' mit ' + w.c.leads; })) + '.' : '');
+  }
   function jvLokal(f) {
     var t = f.toLowerCase();
     var morgen = /morgen/.test(t) && !/guten morgen/.test(t), heute = /heute/.test(t), woche = /woche/.test(t);
     if (/^(danke|vielen dank|dankeschön)/.test(t)) return 'Sehr gern.';
     if (/^(hallo|hi|hey|servus|guten (morgen|tag|abend))\W*$/.test(t)) return jvBegruessung();
-    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, Instagram und TikTok, den Leads von heute oder dieser Woche, wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
+    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, Instagram und TikTok, nach Leads, Türen und Stornoquote fürs ganze Team oder einzelne Partner (heute, gestern, diese Woche, diesen Monat), wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
     if (/wie spät|uhrzeit|wieviel uhr|wie viel uhr/.test(t)) return 'Es ist ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     if (/welcher tag|datum|den wievielten/.test(t)) return 'Heute ist ' + new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + '.';
     if (/übermorgen|woche|nächsten tage|kommenden tage|demnächst|sonst noch/.test(t) && /termin|kalender|steht|an\b|vor|geplant|los/.test(t) && !/lead|mail|video|insta|tiktok/.test(t)) return jvTermineWoche();
@@ -1095,8 +1200,10 @@
     if (/übertrag|verkauf/.test(t)) return jvVerkaufSagen();
     if (/termin|kalender|was hab ich|was habe ich/.test(t)) return jvTermineSagen(morgen ? 1 : 0);
     if (/mail|post|posteingang|nachricht/.test(t)) return jvMailsSagen(/kurz|wie viele/.test(t));
+    if (/wer (ist|sind) (gerade |heute |jetzt )?(unterwegs|draußen|aktiv)|wer läuft|unterwegs|feierabend/.test(t) && !/lead|tür/.test(t) && !jvPersonFinden(t)) return jvTeamSagen();
+    var tf = jvTeamFrage(t); if (tf) return tf;
     if (/lead|abschl|qualifiziert/.test(t)) return jvLeadsSagen(woche && !heute);
-    if (/team|unterwegs|wer läuft|wer ist draußen|jungs|feierabend/.test(t)) return jvTeamSagen();
+    if (/team|jungs/.test(t)) return jvTeamSagen();
     return null;
   }
   async function jvFrage(f) {

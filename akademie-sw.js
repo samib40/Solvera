@@ -2,7 +2,7 @@
    Nur Dateien der eigenen Website (Seite, CSS, JS, Bilder): erst aus dem Netz,
    bei fehlender Verbindung aus dem Zwischenspeicher. Anfragen an Supabase
    (Anmeldung, Daten, Videos, Abrechnungen) werden NICHT angefasst. */
-var CACHE = 'solvera-akademie-202612072030';
+var CACHE = 'solvera-akademie-202612072100';
 var START = ['akademie.html', 'assets/css/style.css', 'assets/css/akademie.css', 'assets/js/config.js', 'assets/js/main.js',
   'assets/js/akademie-daten.js', 'assets/js/akademie-video.js', 'assets/js/akademie.js', 'assets/img/akademie-app-192.png'];
 
