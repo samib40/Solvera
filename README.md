@@ -217,6 +217,7 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - **Befehle** (Mikrofon antippen, tippen oder bei „Immer zuhören“ mit „Jarvis, …“): Briefing, Termine heute/morgen, E-Mails, Leads heute/diese Woche, Team unterwegs, „an Verkauf übertragen?“, Uhrzeit. Diese Antworten entstehen direkt im Browser.
 - **Freie Fragen** beantwortet Claude über die Edge Function (`modus: "jarvis"`), sobald das Secret `ANTHROPIC_API_KEY` gesetzt ist (Supabase → Edge Functions → Secrets; Schlüssel von console.anthropic.com, Abrechnung nach Verbrauch). Ohne Schlüssel sagt Jarvis, was er kann.
 - **TV-Modus**: Vollbild, Bildschirm bleibt an (Screen Wake Lock), „Immer zuhören“ an, frische Morgen-/Abend-Briefings werden automatisch vorgelesen, neue Leads angesagt. Auf dem iPad zusätzlich Automatische Sperre „Nie“.
+- **Gesicht**: aus einem Foto berechnetes Helligkeitsraster (84 × 123 Punkte) in `einstellungen.jarvis_gesicht` – nur für Admins lesbar, nicht in den öffentlichen Dateien. Beim Sprechen öffnet sich der Mund (Unterkiefer wird verschoben), die Augen blinzeln. Fehlt der Eintrag, zeichnet Jarvis ein einfaches Ersatzgesicht.
 - **Daten für E-Mails und Kalender**: Tabelle `jarvis_briefings` (`supabase/erweiterung-jarvis.sql`, nur Admins lesen). Gefüllt von zwei geplanten Claude-Aufgaben (7:13 und 18:47 Uhr) mit Gmail- und Kalender-Connector; sie lesen nur und schreiben je ein Briefing (`art`, `text`, `daten.termine`, `daten.mails`).
 
 ### Gebietsplanung (Admin)

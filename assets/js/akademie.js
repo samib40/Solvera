@@ -858,6 +858,16 @@
     document.body.classList.toggle('jv-tv', J.tv);
     jvUhr(); jvStatus(); jvUntertitel(J.untertitel || jvBegruessung(), true); jvIch(J.ich);
     jvKarten(); jvLaden(false); jvZeichnenStarten();
+    if (J.gesicht === undefined) {
+      J.gesicht = null;
+      D.einstellung('jarvis_gesicht').then(function (w) {
+        if (!w || !w.b) return;
+        var roh = atob(w.b), b = new Float32Array(roh.length);
+        for (var i = 0; i < roh.length; i++) b[i] = roh.charCodeAt(i) / 255;
+        J.gesicht = { c: w.c, r: w.r, b: b, m: w.m };
+        if (jvAktiv()) jvZeichnenStarten();
+      }).catch(function () { /* dann das gezeichnete Gesicht */ });
+    }
     if (!J.poll) J.poll = setInterval(function () { if (jvAktiv()) { jvUhr(); if (Date.now() - J.geladenAm > 5 * 60000) jvLaden(true); } }, 15000);
   }
   function jvBegruessung() {
@@ -1045,7 +1055,7 @@
     var l = J.stimmen.length ? J.stimmen : jvStimmenListe(), w = jvEinst().stimme;
     var gewaehlt = l.filter(function (v) { return v.name === w; })[0];
     if (gewaehlt) return gewaehlt;
-    var vorlieben = [/premium|erweitert|enhanced/i, /markus|yannick|viktor|martin|helmut|conrad|google deutsch/i, /anna|helena|petra/i];
+    var vorlieben = [/anna.*(premium|erweitert|enhanced)|helena.*(premium|erweitert|enhanced)/i, /anna|helena|petra|marlene|vicki|katja|google deutsch/i, /premium|erweitert|enhanced/i];
     for (var i = 0; i < vorlieben.length; i++) { var t = l.filter(function (v) { return vorlieben[i].test(v.name); })[0]; if (t) return t; }
     return l[0] || null;
   }
@@ -1063,7 +1073,7 @@
     jvZustand('spricht');
     saetze.forEach(function (satz) {
       var u = new SpeechSynthesisUtterance(satz.trim());
-      u.lang = 'de-DE'; if (stimme) u.voice = stimme; u.rate = 1.02; u.pitch = 0.92;
+      u.lang = 'de-DE'; if (stimme) u.voice = stimme; u.rate = 1.0; u.pitch = 1.0;
       u.onboundary = function () { J.ziel = 0.6 + Math.random() * 0.4; };
       u.onend = u.onerror = function () { if (--rest <= 0) jvFertig(); };
       speechSynthesis.speak(u);
@@ -1163,10 +1173,84 @@
     setTimeout(function () { jvSagen(namen.length ? 'Glückwunsch! Neuer Lead von ' + jvListe(namen.slice(0, 3)) + '.' : 'Glückwunsch, ein neuer Lead ist eingegangen.'); }, 1400);
   }
 
-  /* --- Gesicht: Punktraster, gezeichnet auf Canvas --- */
+
+  /* Gesicht aus einem Foto (Helligkeitsraster aus einstellungen.jarvis_gesicht, nur Admins).
+     Mund öffnet sich beim Sprechen (Unterkiefer wird nach unten verschoben), Augen blinzeln. */
+  function jvFotoZeichnen(cv) {
+    var G = J.gesicht, C = G.c, R = G.r, B = G.b, M = G.m, mu = M.mund;
+    cv.style.aspectRatio = C + ' / ' + R;
+    var ctx = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    var W = 0, H = 0, start = performance.now(), letztes = 0, naechstesBlinzeln = 2000, STUFEN = 20;
+    var flimmern = new Float32Array(C * R); for (var i = 0; i < flimmern.length; i++) flimmern[i] = Math.random() * 6.28;
+    function groesse() { var r = cv.getBoundingClientRect(); if (!r.width) return; W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    function wert(r, c) {
+      if (r < 0 || r > R - 1) return 0;
+      var r0 = Math.floor(r), f = r - r0, a = B[r0 * C + c], b = r0 + 1 < R ? B[(r0 + 1) * C + c] : a;
+      return a + (b - a) * f;
+    }
+    function bild(t) {
+      if (!document.getElementById('jv-gesicht')) { J.raf = null; return; }
+      J.raf = requestAnimationFrame(bild);
+      if (t - letztes < 33) return; letztes = t;
+      if (cv.getBoundingClientRect().width !== W) groesse(); if (!W) return;
+      var ms = t - start, z = J.zustand;
+      if (z === 'spricht' && Math.random() < 0.28) J.ziel = 0.2 + Math.random() * 0.8;
+      if (z !== 'spricht') J.ziel = 0;
+      J.pegel += (J.ziel - J.pegel) * (J.ziel > J.pegel ? 0.55 : 0.25);
+      if (ms > naechstesBlinzeln) { J.blinzeln = 1; naechstesBlinzeln = ms + 2600 + Math.random() * 4200; }
+      J.blinzeln = Math.max(0, J.blinzeln - 0.16);
+      var zu = Math.sin(Math.min(1, J.blinzeln) * Math.PI);               // 0 offen … 1 geschlossen
+      var auf = J.pegel * 3.4;                                             // Mundöffnung in Rasterzeilen
+      var farbe = z === 'hoert' ? [150, 222, 255] : z === 'denkt' ? [205, 178, 255] : [236, 200, 110];
+      var puls = z === 'denkt' ? 0.8 + 0.2 * Math.sin(ms / 170) : 1;
+      var scan = ((ms / 2600) % 1.5 - 0.25) * R;
+      var dx = Math.sin(ms / 2700) * 1.6, dy = Math.sin(ms / 3400) * 1.2;
+      var zelle = Math.min(W / C, H / R), ox = (W - zelle * C) / 2 + dx, oy = (H - zelle * R) / 2 + dy;
+      var pfade = []; for (var k = 0; k < STUFEN; k++) pfade.push([]);
+      for (var r = 0; r < R; r++) {
+        for (var c = 0; c < C; c++) {
+          var v;
+          // Unterkiefer: alles unterhalb der Lippenlinie rutscht nach unten
+          var wKiefer = 1 - Math.pow((c - mu.x) / mu.kiefer, 2), wMund = 1 - Math.pow((c - mu.x) / mu.rx, 2);
+          if (auf > 0.05 && r > mu.y && wKiefer > 0) {
+            var auslauf = r <= mu.kinn ? 1 : Math.max(0, 1 - (r - mu.kinn) / 12);
+            var schub = auf * wKiefer * auslauf;
+            var innen = wMund > 0 ? auf * Math.sqrt(wMund) : 0;
+            if (r - mu.y < innen) v = (r - mu.y < 0.9 && auf > 1.4) ? 0.5 : 0.04;   // Mundinneres (oben Zähne)
+            else v = wert(r - schub, c);
+          } else v = B[r * C + c];
+          // Blinzeln: Augenfläche bekommt die Farbe des Lids darüber
+          if (zu > 0.02) for (var e = 0; e < M.augen.length; e++) {
+            var A = M.augen[e], d = Math.pow((c - A.x) / A.rx, 2) + Math.pow((r - A.y) / A.ry, 2);
+            if (d < 1) { var lid = wert(r - A.ry * 1.7, c); v = v + (lid - v) * zu * (1 - d * 0.3); }
+          }
+          if (v < 0.035) continue;
+          if (Math.abs(r - scan) < 2.2) v = Math.min(1, v + 0.22);
+          v *= puls * (0.9 + 0.1 * Math.sin(ms / 260 + flimmern[r * C + c]));
+          var stufe = Math.min(STUFEN - 1, Math.floor(v * STUFEN));
+          pfade[stufe].push(c, r);
+        }
+      }
+      ctx.clearRect(0, 0, W, H);
+      for (var s2 = 0; s2 < STUFEN; s2++) {
+        var p = pfade[s2]; if (!p.length) continue;
+        var tt = (s2 + 0.5) / STUFEN, rad = zelle * (0.13 + 0.37 * Math.pow(tt, 0.6)), f = Math.min(1, 0.22 + tt);
+        ctx.fillStyle = 'rgba(' + farbe[0] + ',' + farbe[1] + ',' + farbe[2] + ',' + f.toFixed(3) + ')';
+        ctx.beginPath();
+        for (var j = 0; j < p.length; j += 2) {
+          var x = ox + (p[j] + 0.5) * zelle, y = oy + (p[j + 1] + 0.5) * zelle;
+          ctx.moveTo(x + rad, y); ctx.arc(x, y, rad, 0, 6.2832);
+        }
+        ctx.fill();
+      }
+    }
+    groesse(); J.raf = requestAnimationFrame(bild);
+  }
+  /* --- Gesicht: Punktraster, gezeichnet auf Canvas (Ersatz ohne Foto) --- */
   function jvZeichnenStarten() {
     if (J.raf) cancelAnimationFrame(J.raf);
     var cv = document.getElementById('jv-gesicht'); if (!cv) return;
+    if (J.gesicht) return jvFotoZeichnen(cv);
     var ctx = cv.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
     var W = 0, H = 0, spalten = 44, zeilen = 52, start = performance.now(), naechstesBlinzeln = 2500, rauschen = [];
     for (var i = 0; i < spalten * zeilen; i++) rauschen.push(Math.random());
