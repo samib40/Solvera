@@ -21,6 +21,7 @@
 //    { "modus": "leads" }        neue Leads seit dem letzten Lauf → Meldung + Push (jede Minute)
 //    { "modus": "push_test" }    Test-Benachrichtigung an alle Geräte
 //    { "modus": "uebertragen", "tag": "JJJJ-MM-TT" }   an Verkauf übertragen? (Standard: morgen)
+//    { "modus": "uebertragen_ausfuehren", "tag": "JJJJ-MM-TT" }   alle offenen Termine des Tages an Verkauf übertragen
 //                             Termine der Berater mit Kundendaten (nur Admin,
 //                             live aus dem CRM, wird nicht gespeichert)
 //    { "modus": "gebiete_karte" }  Gebietsplanung: bestehende Gebiete mit Umriss + CRM-Mitarbeiter
@@ -1009,6 +1010,36 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'uebertragen', tag, termine: termine.map((t) => ({
         termin: t.id, zeit: ortszeit(t.scheduled_at).zeit, berater: t.assigned_to_name, lead: t.lead_readable_id,
         uebertragen_am: ue.get(String(t.lead_id)) || null })).sort((a, b) => a.zeit.localeCompare(b.zeit)) });
+    }
+
+    if (body.modus === 'uebertragen_ausfuehren') {
+      // Alle noch nicht übertragenen Termine eines Tages (Standard: morgen) an das Verkaufs-CRM übertragen –
+      // genau das, was der Knopf „An das Verkaufs-CRM übertragen“ im CRM für jeden Lead einzeln macht.
+      const tag = /^\d{4}-\d{2}-\d{2}$/.test(body.tag || '') ? body.tag : berlinDatum(Date.now() + 86400000);
+      const berater = await beraterListe();
+      const termine = (await termineHolen(token, tag, tag))
+        .filter((t) => t.status !== 'abgesagt' && t.lead_id && berater.some((b) => klein(b) === klein(t.assigned_to_name || '')));
+      const ue = await uebertragungen(token, termine.map((t) => t.lead_id));
+      const ergebnisse: any[] = [];
+      const erledigt = new Set<string>();
+      for (const t of termine.sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)))) {
+        const zeile = { termin: t.id, zeit: ortszeit(t.scheduled_at).zeit, berater: t.assigned_to_name, lead: t.lead_readable_id };
+        if (ue.get(String(t.lead_id))) { ergebnisse.push({ ...zeile, ergebnis: 'schon' }); continue; }
+        if (erledigt.has(String(t.lead_id))) { ergebnisse.push({ ...zeile, ergebnis: 'ok' }); continue; }
+        try {
+          const r = await fetch(`${CRM}/api/leads/${t.lead_id}/push-to-sales/`, {
+            method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}' });
+          const j: any = await r.json().catch(() => ({}));
+          if (r.ok) { erledigt.add(String(t.lead_id)); ergebnisse.push({ ...zeile, ergebnis: 'ok' }); }
+          else ergebnisse.push({ ...zeile, ergebnis: 'fehler', meldung: String(j?.message || j?.detail || `Fehler ${r.status}`).slice(0, 200) });
+        } catch (e) {
+          ergebnisse.push({ ...zeile, ergebnis: 'fehler', meldung: String(e).slice(0, 200) });
+        }
+        await new Promise((ok) => setTimeout(ok, 300));
+      }
+      const z = (x: string) => ergebnisse.filter((e) => e.ergebnis === x).length;
+      console.log('uebertragen_ausfuehren', tag, { ok: z('ok'), schon: z('schon'), fehler: z('fehler') });
+      return antwort({ ok: true, modus: 'uebertragen_ausfuehren', tag, uebertragen: z('ok'), schon: z('schon'), fehler: z('fehler'), ergebnisse });
     }
 
     if (body.modus === 'plz_laden') {

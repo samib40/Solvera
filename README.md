@@ -221,7 +221,11 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - **Daten für E-Mails und Kalender**: Tabelle `jarvis_briefings` (`supabase/erweiterung-jarvis.sql`, nur Admins lesen). Gefüllt von zwei geplanten Claude-Aufgaben (7:13 und 18:47 Uhr) mit Gmail- und Kalender-Connector; sie lesen nur und schreiben je ein Briefing (`art`, `text`, `daten.termine`, `daten.mails`).
 
 ### Jarvis-Intelligenz
-- Mit Secret `ANTHROPIC_API_KEY` geht jede Frage an Claude (Opus 5.5, Denkaufwand „medium“, Websuche für aktuelle Themen); die Seite schickt alle Zahlen (Termine, Mails, Leads, `team_zahlen` je Partner, Social Media) und ihre eigene vorberechnete Antwort mit. Ohne Schlüssel oder bei Fehlern antwortet Jarvis selbst.
+- Mit Secret `ANTHROPIC_API_KEY` geht jede Frage an Claude (Denkaufwand „medium“, Websuche für aktuelle Themen); die Seite schickt alle Zahlen (Termine, Mails, Leads, `team_zahlen` je Partner, Social Media) und ihre eigene vorberechnete Antwort mit. Ohne Schlüssel oder bei Fehlern antwortet Jarvis selbst.
+
+### An Verkauf übertragen (Knopf)
+- Karte „Verkauf morgen“ auf der Jarvis-Startseite: zeigt alle Berater-Termine von morgen (✅ übertragen, ⏳ offen) und den Knopf „Alle an Verkauf übertragen“.
+- Der Knopf ruft die Edge Function mit `modus: "uebertragen_ausfuehren"` auf: für jeden offenen Termin `POST /api/leads/{id}/push-to-sales/` im CRM. Abgesagte, schon übertragene und Nicht-Berater-Termine werden übersprungen; Jarvis sagt danach, wie viele übertragen wurden und wo es Fehler gab. Optional `tag: "JJJJ-MM-TT"`, sonst morgen.
 
 ### Jarvis-Stimme
 - Menschliche Stimme über die Server-Funktion (`modus: 'stimme'`): Secret `ELEVENLABS_API_KEY` (bevorzugt, optional `ELEVENLABS_STIMME` = Voice-ID) oder `OPENAI_API_KEY` (optional `OPENAI_STIMME`, Standard `nova`) in Supabase → Edge Functions → Secrets.
