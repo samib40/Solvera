@@ -1100,6 +1100,16 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'berater_wechseln', berater: body.berater, geaendert: ok, fehler: ergebnisse.length - ok, ergebnisse });
     }
 
+    if (body.modus === 'bestaetigung_vorlagen') {
+      // nur lesen: welche Vorlagen bietet das CRM für die Terminbestätigung an?
+      const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+      const id = parseInt(body.termin_id, 10) || (await termineHolen(token, berlinDatum(Date.now()), berlinDatum(Date.now() + 14 * 86400000)))[0]?.id;
+      const [o, v] = await Promise.all([fetch(`${CRM}/api/appointments/${id}/confirmation-options/`, { headers: kopf }), fetch(`${CRM}/api/email-templates/`, { headers: kopf })]);
+      const oj = await o.json().catch(() => null), vj = await v.json().catch(() => null);
+      return antwort({ ok: true, termin: id, optionen: JSON.stringify(oj).slice(0, 2500),
+        vorlagen: listeAus(vj).map((x: any) => ({ id: x.id, name: x.name, betreff: x.subject, art: x.kind || x.mail_kind || x.type, standard: x.is_default ?? x.default })) });
+    }
+
     if (body.modus === 'plz_laden') {
       return antwort({ ok: true, modus: 'plz_laden', zeilen: await plzLaden() });
     }
