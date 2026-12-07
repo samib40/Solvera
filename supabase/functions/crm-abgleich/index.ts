@@ -1042,6 +1042,28 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'uebertragen_ausfuehren', tag, uebertragen: z('ok'), schon: z('schon'), fehler: z('fehler'), ergebnisse });
     }
 
+    if (body.modus === 'berater_wechseln') {
+      // Termine einem anderen Berater geben (z. B. bei Krankheit): PATCH /appointments/{id}/update/ mit assigned_to_id
+      const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+      const ids = [...new Set((Array.isArray(body.termin_ids) ? body.termin_ids : []).map((x: any) => parseInt(x, 10)).filter((x: number) => x > 0))].slice(0, 60);
+      if (!ids.length || !body.berater) return antwort({ ok: false, meldung: 'Termine oder Berater fehlen.' }, 400);
+      const ru = await fetch(`${CRM}/api/appointments/assignable-users/`, { headers: kopf });
+      const nutzer = listeAus(await ru.json().catch(() => null));
+      const ziel = nutzer.find((u: any) => klein(`${u.first_name || ''} ${u.last_name || ''}`.trim()) === klein(String(body.berater)));
+      if (!ziel) return antwort({ ok: false, meldung: `${body.berater} ist im CRM nicht als Berater auswählbar.` }, 400);
+      const ergebnisse: any[] = [];
+      for (const id of ids) {
+        try {
+          const r = await fetch(`${CRM}/api/appointments/${id}/update/`, { method: 'PATCH', headers: kopf, body: JSON.stringify({ assigned_to_id: ziel.id }) });
+          const j = await r.json().catch(() => null);
+          ergebnisse.push({ id, ok: r.ok, meldung: r.ok ? '' : String(j?.message || `Status ${r.status}`).slice(0, 200) });
+        } catch (e) { ergebnisse.push({ id, ok: false, meldung: String((e as Error).message).slice(0, 200) }); }
+      }
+      const ok = ergebnisse.filter((e) => e.ok).length;
+      console.log('berater_wechseln', body.berater, { ok, fehler: ergebnisse.length - ok });
+      return antwort({ ok: true, modus: 'berater_wechseln', berater: body.berater, geaendert: ok, fehler: ergebnisse.length - ok, ergebnisse });
+    }
+
     if (body.modus === 'plz_laden') {
       return antwort({ ok: true, modus: 'plz_laden', zeilen: await plzLaden() });
     }

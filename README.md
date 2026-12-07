@@ -227,6 +227,10 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - Karte „Verkauf morgen“ auf der Jarvis-Startseite: zeigt alle Berater-Termine von morgen (✅ übertragen, ⏳ offen) und den Knopf „Alle an Verkauf übertragen“.
 - Der Knopf ruft die Edge Function mit `modus: "uebertragen_ausfuehren"` auf: für jeden offenen Termin `POST /api/leads/{id}/push-to-sales/` im CRM. Abgesagte, schon übertragene und Nicht-Berater-Termine werden übersprungen; Jarvis sagt danach, wie viele übertragen wurden und wo es Fehler gab. Optional `tag: "JJJJ-MM-TT"`, sonst morgen.
 
+### Callcenter: Berater wechseln und Sammel-Übertragung
+- Fällt ein Berater aus: im Callcenter-Kalender in seiner Spalte „Alle X übergeben an …“ wählen (oder in der Anrufliste je Termin „Berater ändern“). Die Edge Function (`modus: "berater_wechseln"`, `termin_ids`, `berater`) setzt im CRM per `PATCH /api/appointments/{id}/update/` den neuen `assigned_to_id` (Namen aus `/api/appointments/assignable-users/`).
+- Knopf „Alle X an Verkauf übertragen“ über der Anrufliste: überträgt alle offenen Termine des gewählten Tages (`uebertragen_ausfuehren` mit `tag`).
+
 ### Jarvis-Stimme
 - Menschliche Stimme über die Server-Funktion (`modus: 'stimme'`): Secret `ELEVENLABS_API_KEY` (bevorzugt, optional `ELEVENLABS_STIMME` = Voice-ID) oder `OPENAI_API_KEY` (optional `OPENAI_STIMME`, Standard `nova`) in Supabase → Edge Functions → Secrets.
 - Wiedergabe per Web Audio; der Mund folgt der echten Lautstärke. Ohne Schlüssel spricht die Browser-/iPad-Stimme (am besten „Anna (Premium)“ in den iPad-Einstellungen laden).
