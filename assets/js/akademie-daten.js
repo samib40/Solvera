@@ -943,7 +943,7 @@
             { tag: tag(h), von: '10:00', bis: '11:00', titel: 'Steuerberater', ort: 'Karlsruhe' },
             { tag: tag(m), von: '09:30', bis: '10:00', titel: 'Teambesprechung', ort: 'Büro' },
             { tag: tag(m), von: '14:00', bis: '15:00', titel: 'Gespräch Energieplus', ort: 'Google Meet' }],
-            mails: { wichtig: [{ von: 'Energieplus', betreff: 'Abrechnung November', worum: 'Die Provisionsabrechnung für November liegt bei.', todo: 'prüfen' },
+            mails: { wichtig: [{ von: 'Indeed (Bewerbung von Max Beispiel)', betreff: 'Neue Bewerbung: Vertriebsmitarbeiter (m/w/d)', worum: 'Max Beispiel bewirbt sich als Vertriebler.', todo: 'antworten', antwort_an: 'max-beispiel@indeedemail.com', thread_id: 'demo123', inhalt: 'Max, 24, aus Karlsruhe, verfügbar ab Januar.' }, { von: 'Energieplus', betreff: 'Abrechnung November', worum: 'Die Provisionsabrechnung für November liegt bei.', todo: 'prüfen' },
               { von: 'Bewerber', betreff: 'Probetag', worum: 'Fragt nach einem Probetag nächste Woche.', todo: 'antworten' }], info: [{ von: 'Indeed', betreff: 'Rechnung' }], werbung: 8 } } }];
       },
       socialPosts: async function () {

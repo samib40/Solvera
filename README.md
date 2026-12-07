@@ -227,6 +227,7 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 
 ### E-Mail-Entwürfe mit Alissa
 - „Schreib Biagio eine Mail, dass …“ → Edge Function `modus: "mail_entwurf"` (Claude) liefert Empfänger, Betreff und Text; Adressen aus `profile` und `einstellungen.mail_kontakte` (wird gefüllt, wenn Sami eine Adresse im Entwurf einträgt und die Mail öffnet).
+- Antworten auf eingegangene Mails: Die geplanten Mail-Briefings speichern je Mail `antwort_an` (Reply-To, bei Indeed die Relay-Adresse), `thread_id` und bei wichtigen Mails `inhalt`. In der Karte „E-Mails“ steht bei jeder wichtigen Mail „Antworten“; per Sprache „Antworte auf die Indeed-Mail, lade ihn Donnerstag 15 Uhr ein“. Der Entwurf geht an `antwort_an`, Betreff „Re: …“, mit Link zum Original in Gmail.
 - Karte „E-Mail-Entwurf“ (bearbeitbar), Änderungen per Sprache („mach sie kürzer“). „In Mail-App öffnen“ öffnet einen `mailto:`-Link – gesendet wird nur, wenn Sami in der Mail-App auf Senden tippt. Die Seite selbst sendet nichts.
 
 ### Kalendereinträge mit Alissa

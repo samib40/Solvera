@@ -970,3 +970,8 @@ body.jv-tv .jv-untertitel { min-height: 2.2em; }
 .jv-mail .btn-primary { background: var(--jv-gold); border-color: var(--jv-gold); color: #17140d; }
 .jv-termin-zeile { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 8px; }
 .jv-mail textarea[data-jv-termin] { min-height: 60px; }
+.jv-mailliste { margin: 6px 0 4px !important; gap: 6px !important; }
+.jv-mailliste li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .84rem; }
+.jv-mailliste li { min-width: 0; }
+.jv-mailliste li span { flex: 1 1 auto; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.jv-mailliste .btn { flex: none; padding: 3px 10px; min-height: 0; font-size: .74rem; color: var(--jv-txt); border-color: var(--jv-linie); }

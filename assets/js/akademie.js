@@ -988,7 +988,11 @@
     el.innerHTML =
       '<div class="jv-karte"><small>' + ico('kalender') + 'Heute</small>' + (th === null ? '<p>Kalender folgt mit dem nächsten Briefing.</p>' : tListe(th)) + '</div>' +
       '<div class="jv-karte"><small>' + ico('kalender') + 'Morgen</small>' + (tm === null ? '<p>Kalender folgt mit dem nächsten Briefing.</p>' : tListe(tm)) + '</div>' +
-      '<div class="jv-karte"><small>' + ico('brief') + 'E-Mails</small>' + (m ? '<p><b>' + (m.m.wichtig || []).length + '</b> wichtig · ' + (m.m.info || []).length + ' Info · ' + (m.m.werbung || 0) + ' Werbung</p><p class="tiny">Stand ' + relativ(m.b.erstellt_am) + '</p>' : '<p>Noch kein Briefing.</p>') + '</div>' +
+      '<div class="jv-karte"><small>' + ico('brief') + 'E-Mails</small>' + (m ? '<p><b>' + (m.m.wichtig || []).length + '</b> wichtig · ' + (m.m.info || []).length + ' Info · ' + (m.m.werbung || 0) + ' Werbung</p>' +
+        (jvMailListe().filter(function (x) { return x.wichtig; }).length ? '<ul class="jv-mailliste">' + jvMailListe().filter(function (x) { return x.wichtig; }).slice(0, 5).map(function (x) {
+          return '<li><span><b>' + esc(String(x.von || '').split(/[(<]/)[0].trim()) + '</b> ' + esc(x.betreff || '') + '</span><button class="btn btn-ghost btn-sm" type="button" data-aktion="jv-antworten" data-nr="' + x.nr + '">Antworten</button></li>';
+        }).join('') + '</ul>' : '') +
+        '<p class="tiny">Stand ' + relativ(m.b.erstellt_am) + '</p>' : '<p>Noch kein Briefing.</p>') + '</div>' +
       '<div class="jv-karte"><small>' + ico('pokal') + 'Leads</small><p><b>' + fmt(l.tagSumme) + '</b> heute · <b>' + fmt(l.wocheQ) + '</b> qualifiziert diese Woche</p>' +
       '</div>' +
       (J.verkauf ? '<div class="jv-karte jv-verkauf"><small>' + ico('kalender') + 'Verkauf morgen</small>' +
@@ -1215,11 +1219,34 @@
   /* --- E-Mail-Entwürfe: Alissa schreibt, Sami öffnet sie in der Mail-App und sendet selbst --- */
   var JV_MAIL_RE = /\b(schreib\w*|verfass\w*|formulier\w*|entwirf|entwurf|antworte)\b[\s\S]*\b(e-?mail|mail|nachricht)\b|\b(e-?mail|mail)\s+an\b/i;
   var JV_MAIL_AENDERN_RE = /\b(kürzer|länger|freundlicher|förmlicher|lockerer|netter|strenger|ergänz\w*|füg\w*|betreff|statt|duz\w*|siez\w*)\b|änder/i;
+  function jvMailListe() {
+    var x = jvMails(); if (!x) return [];
+    var l = [];
+    (x.m.wichtig || []).forEach(function (m) { l.push(Object.assign({ wichtig: true }, m)); });
+    (x.m.info || []).forEach(function (m) { l.push(Object.assign({ wichtig: false }, m)); });
+    l.forEach(function (m, i) { m.nr = i; });
+    return l;
+  }
+  // „Antworte auf die Indeed-Mail“ → passende Mail aus dem letzten Briefing suchen
+  function jvMailFinden(f) {
+    var stop = /^(antwort\w*|beantwort\w*|auf|die|der|das|den|dem|mail|e-mail|email|nachricht|von|vom|bitte|alissa|jarvis|und|ihm|ihr|ihn|sie|er|mit|dass|einen|eine|ein|zum|zur|am|um|schreib\w*|sag\w*|lade|lad|ein|kurz|freundlich)$/i;
+    var w = f.toLowerCase().replace(/[^a-zäöüß0-9@. -]/g, ' ').split(/\s+/).filter(function (x) { return x.length > 2 && !stop.test(x); });
+    var beste = null, punkte = 0;
+    jvMailListe().forEach(function (m) {
+      var hay = (m.von + ' ' + m.betreff + ' ' + (m.antwort_an || '') + ' ' + (m.worum || '')).toLowerCase(), p = 0;
+      w.forEach(function (x) { if (hay.indexOf(x) >= 0) p += (String(m.von + ' ' + m.betreff).toLowerCase().indexOf(x) >= 0 ? 2 : 1); });
+      if (m.wichtig) p += 0.1;
+      if (p > punkte) { punkte = p; beste = m; }
+    });
+    return punkte >= 1 ? beste : null;
+  }
   function jvMailZeigen() {
     var el = document.getElementById('jv-mail'); if (!el) return;
     var m = J.mail;
     if (!m) { el.innerHTML = ''; return; }
-    el.innerHTML = '<div class="jv-karte jv-mail"><small>' + ico('brief') + 'E-Mail-Entwurf' + (m.laedt ? ' · wird geschrieben …' : '') + '</small>' +
+    el.innerHTML = '<div class="jv-karte jv-mail"><small>' + ico('brief') + (m.original ? 'Antwort-Entwurf' : 'E-Mail-Entwurf') + (m.laedt ? ' · wird geschrieben …' : '') + '</small>' +
+      (m.original ? '<p class="tiny">Antwort auf: <b>' + esc(m.original.von || '') + '</b> – ' + esc(m.original.betreff || '') +
+        (m.original.thread_id ? ' · <a class="ak-link" href="https://mail.google.com/mail/u/0/#all/' + encodeURIComponent(m.original.thread_id) + '" target="_blank" rel="noopener">Original in Gmail</a>' : '') + '</p>' : '') +
       '<label>An <input class="input" type="email" data-jv-mail="an_email" value="' + esc(m.an_email || '') + '" placeholder="E-Mail-Adresse von ' + esc(m.an_name || 'Empfänger') + '"></label>' +
       '<label>Betreff <input class="input" data-jv-mail="betreff" value="' + esc(m.betreff || '') + '"></label>' +
       '<label>Text <textarea class="textarea" data-jv-mail="text" rows="9">' + esc(m.text || '') + '</textarea></label>' +
@@ -1233,13 +1260,14 @@
     document.querySelectorAll('[data-jv-mail]').forEach(function (x) { J.mail[x.getAttribute('data-jv-mail')] = x.value; });
     return J.mail;
   }
-  async function jvMail(f, ueberarbeiten) {
+  async function jvMail(f, ueberarbeiten, original) {
     var nr = J.frageNr = (J.frageNr || 0) + 1, alt = ueberarbeiten ? jvMailFelder() : null;
+    original = original || (alt && alt.original) || null;
     jvZustand('denkt'); jvUntertitel(alt ? 'Ich überarbeite die Mail …' : 'Ich schreibe die Mail …', true);
-    J.mail = Object.assign({}, alt || { an_name: '', an_email: '', betreff: '', text: '' }, { laedt: true }); jvMailZeigen();
+    J.mail = Object.assign({}, alt || { an_name: original ? original.von : '', an_email: original ? original.antwort_an || '' : '', betreff: original ? 'Re: ' + (original.betreff || '') : '', text: '' }, { laedt: true, original: original }); jvMailZeigen();
     var auftrag = alt ? 'Überarbeite diesen E-Mail-Entwurf: ' + JSON.stringify({ an_name: alt.an_name, an_email: alt.an_email, betreff: alt.betreff, text: alt.text }) + '\nÄnderungswunsch: ' + f : f;
     var r = null;
-    try { r = await D.crmAufrufen('mail_entwurf', { frage: auftrag, verlauf: J.verlauf.slice(-9, -1), kontext: jvKontext() }); } catch (e) { r = null; }
+    try { r = await D.crmAufrufen('mail_entwurf', { frage: auftrag, verlauf: J.verlauf.slice(-9, -1), kontext: jvKontext(), original: original }); } catch (e) { r = null; }
     if (nr !== J.frageNr) return;
     if (!r || !r.entwurf) {
       J.mail = alt ? Object.assign(alt, { laedt: false }) : null; jvMailZeigen();
@@ -1248,9 +1276,11 @@
     }
     var e = r.entwurf;
     if (!e.an_email && alt && alt.an_email) e.an_email = alt.an_email;
-    J.mail = { an_name: e.an_name, an_email: e.an_email, betreff: e.betreff, text: e.text, laedt: false };
+    if (!e.an_email && original && original.antwort_an) e.an_email = original.antwort_an;
+    if (original && !e.betreff) e.betreff = 'Re: ' + (original.betreff || '');
+    J.mail = { an_name: e.an_name, an_email: e.an_email, betreff: e.betreff, text: e.text, laedt: false, original: original };
     jvMailZeigen();
-    var satz = (alt ? 'Ich habe die Mail angepasst.' : 'Die Mail' + (e.an_name ? ' an ' + e.an_name : '') + ' ist fertig.') +
+    var satz = (alt ? 'Ich habe die Mail angepasst.' : original ? 'Die Antwort an ' + String(original.von || e.an_name || '').split(/[(<]/)[0].trim() + ' ist fertig.' : 'Die Mail' + (e.an_name ? ' an ' + e.an_name : '') + ' ist fertig.') +
       (e.an_email ? '' : ' Die Adresse kenne ich noch nicht, bitte oben eintragen.') +
       (e.hinweis ? ' ' + e.hinweis : '') + ' Schauen Sie kurz drüber und tippen Sie auf „In Mail-App öffnen“.';
     J.verlauf.push({ rolle: 'jarvis', text: satz });
@@ -1325,6 +1355,15 @@
 
   async function jvFrage(f) {
     f = String(f || '').trim(); if (!f) return;
+    if (/\b(antwort\w*|beantwort\w*)\b/i.test(f) && !/\?$/.test(f) && !/^(was|wie|wann|wer|welche)\b/i.test(f)) {
+      var orig = jvMailFinden(f);
+      if (orig) { jvIch(f); J.verlauf.push({ rolle: 'ich', text: f }); return jvMail(f, false, orig); }
+      if (jvMailListe().length && /\b(mail|e-mail|nachricht)\b/i.test(f)) {
+        jvIch(f); J.verlauf.push({ rolle: 'ich', text: f });
+        var wahl = 'Auf welche Mail soll ich antworten? ' + jvListe(jvMailListe().filter(function (x) { return x.wichtig; }).slice(0, 4).map(function (x) { return String(x.von || '').split(/[(<]/)[0].trim(); })) + '. Oder tippen Sie bei der Mail auf „Antworten“.';
+        J.verlauf.push({ rolle: 'jarvis', text: wahl }); return jvSagen(wahl);
+      }
+    }
     if (!JV_MAIL_RE.test(f) && (JV_TERMIN_RE.test(f) || (J.termin && !J.termin.laedt && JV_TERMIN_AENDERN_RE.test(f) && !/\?$/.test(f) && !/^(was|wie|wann|wo|wer|welche|habe|hab|gibt|steht|sind)\b/i.test(f)))) {
       jvIch(f); J.verlauf.push({ rolle: 'ich', text: f });
       return jvTermin(f, !!J.termin && !JV_TERMIN_RE.test(f));
@@ -4230,6 +4269,12 @@
       (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('Text kopiert.'); }).catch(function () { toast('Kopieren hat nicht geklappt.', true); });
     },
     'jv-mail-weg': function () { J.mail = null; jvMailZeigen(); },
+    'jv-antworten': function (el) {
+      var m = jvMailListe()[Number(el.getAttribute('data-nr'))]; if (!m) return;
+      var f = 'Schreib eine passende Antwort auf diese Mail.';
+      jvIch('Antwort an ' + String(m.von || '').split(/[(<]/)[0].trim()); J.verlauf.push({ rolle: 'ich', text: f });
+      jvMail(f, false, m);
+    },
     'jv-termin-google': function () {
       var t = jvTerminFelder(); if (!t || !t.datum) { toast('Bitte ein Datum eintragen.', true); return; }
       var z = jvTerminZeiten(t);
