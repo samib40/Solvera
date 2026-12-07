@@ -229,6 +229,10 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - „Schreib Biagio eine Mail, dass …“ → Edge Function `modus: "mail_entwurf"` (Claude) liefert Empfänger, Betreff und Text; Adressen aus `profile` und `einstellungen.mail_kontakte` (wird gefüllt, wenn Sami eine Adresse im Entwurf einträgt und die Mail öffnet).
 - Karte „E-Mail-Entwurf“ (bearbeitbar), Änderungen per Sprache („mach sie kürzer“). „In Mail-App öffnen“ öffnet einen `mailto:`-Link – gesendet wird nur, wenn Sami in der Mail-App auf Senden tippt. Die Seite selbst sendet nichts.
 
+### Kalendereinträge mit Alissa
+- „Trag mir morgen um 14 Uhr Zahnarzt ein“, „Erinnere mich Freitag an …“, „Urlaub vom 21. bis 28. Dezember“ → Edge Function `modus: "termin_entwurf"` (Claude) liefert Titel, Datum, Uhrzeit, Ort; Änderungen per Sprache („verschieb das auf 16 Uhr“).
+- Karte „Kalendereintrag“ (bearbeitbar): „In Google Kalender“ öffnet die vorausgefüllte Google-Kalender-Seite, „Apple Kalender“ eine .ics-Datei. Eingetragen wird erst, wenn Sami dort speichert; die Seite hat keinen Schreibzugriff auf den Kalender. Zeiten gelten in Berliner Zeit.
+
 ### An Verkauf übertragen (Knopf)
 - Karte „Verkauf morgen“ auf der Jarvis-Startseite: zeigt alle Berater-Termine von morgen (✅ übertragen, ⏳ offen) und den Knopf „Alle an Verkauf übertragen“.
 - Der Knopf ruft die Edge Function mit `modus: "uebertragen_ausfuehren"` auf: für jeden offenen Termin `POST /api/leads/{id}/push-to-sales/` im CRM. Abgesagte, schon übertragene und Nicht-Berater-Termine werden übersprungen; Jarvis sagt danach, wie viele übertragen wurden und wo es Fehler gab. Optional `tag: "JJJJ-MM-TT"`, sonst morgen.

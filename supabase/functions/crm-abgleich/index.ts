@@ -35,6 +35,7 @@
 //    { "modus": "gebiete_freigeben", "tag": "JJJJ-MM-TT" }  Go des Admins: die Gebiete dieses
 //                             Plantags (einstellungen.gebietsplan) im CRM anlegen, zuweisen,
 //                             Partner per Push informieren (nur Admin)
+//    { "modus": "termin_entwurf", "frage": "…" }  Kalendereintrag-Entwurf (wird nicht eingetragen)
 //    { "modus": "mail_entwurf", "frage": "…", "kontext": {...} }  E-Mail-Entwurf (wird nicht gesendet)
 //    { "modus": "jarvis", "frage": "…", "verlauf": [...], "kontext": {...} }
 //                             Antwort von Jarvis (Claude), nur wenn ANTHROPIC_API_KEY gesetzt ist
@@ -1046,6 +1047,43 @@ Antworte NUR mit einem JSON-Objekt: {"an_name": "...", "an_email": "...", "betre
   }
 }
 
+/* Kalender-Entwurf: Alissa liest Titel, Zeit und Ort aus dem gesprochenen Satz. Eingetragen
+   wird NICHT hier – die Seite öffnet Google Kalender bzw. eine .ics-Datei, Sami speichert selbst. */
+async function terminEntwurf(body: any) {
+  const schluessel = Deno.env.get('ANTHROPIC_API_KEY');
+  if (!schluessel) return { entwurf: null, grund: 'kein_schluessel' };
+  const auftrag = String(body.frage || '').slice(0, 2000).trim();
+  if (!auftrag) return { entwurf: null, grund: 'leer' };
+  const { default: Anthropic } = await import('npm:@anthropic-ai/sdk');
+  const client = new Anthropic({ apiKey: schluessel });
+  const jetzt = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const heute = berlinDatum(Date.now());
+  try {
+    const r: any = await client.beta.messages.create({
+      model: 'claude-opus-5-5', max_tokens: 1500, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: { effort: 'low' },
+      system: [{ type: 'text', text: `Du bist Alissa, die Assistentin von Sami Bssiss (Solvera Sales, Karlsruhe). Du machst aus einem gesprochenen Satz einen Kalendereintrag. Sami prüft ihn und speichert selbst.
+Jetzt: ${jetzt} (Europe/Berlin), heute ist ${heute}. Relative Angaben ("morgen", "nächsten Dienstag", "in zwei Wochen", "übermorgen früh") rechnest du in ein Datum um. "früh" = 9:00, "mittags" = 12:00, "nachmittags" = 15:00, "abends" = 19:00, wenn keine Uhrzeit genannt ist. Ohne Dauer: 1 Stunde (Telefonat 30 Minuten). Ohne Uhrzeit und ohne Tageszeit: ganztägig.
+Titel kurz und klar (z. B. "Telefonat mit Biagio", "Zahnarzt"). Erfinde nichts dazu.
+Bezieht sich der Auftrag auf einen vorhandenen Entwurf (Änderung), übernimm alles Unveränderte.
+Antworte NUR mit JSON: {"titel": "...", "datum": "JJJJ-MM-TT", "start": "HH:MM" oder "", "ende": "HH:MM" oder "", "ganztag": true/false, "bis": "JJJJ-MM-TT" (nur bei mehrtägigen ganztägigen Einträgen, sonst ""), "ort": "", "notiz": "", "hinweis": "kurzer gesprochener Satz an Sami (Sie-Form), z. B. wenn du etwas annehmen musstest; sonst leer"}` }],
+      messages: [{ role: 'user', content: auftrag }],
+    } as any);
+    const text = (r.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) return { entwurf: null, grund: 'format' };
+    const j = JSON.parse(m[0]);
+    const zeit = (x: any) => /^\d{1,2}:\d{2}$/.test(String(x || '')) ? String(x).padStart(5, '0') : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(j.datum || ''))) return { entwurf: null, grund: 'format' };
+    const start = zeit(j.start), ende = zeit(j.ende);
+    return { entwurf: { titel: String(j.titel || 'Termin').slice(0, 150), datum: j.datum, start, ende: ende || '', ganztag: !start, bis: !start && /^\d{4}-\d{2}-\d{2}$/.test(String(j.bis || '')) && j.bis > j.datum ? j.bis : '',
+      ort: String(j.ort || '').slice(0, 200), notiz: String(j.notiz || '').slice(0, 1000), hinweis: String(j.hinweis || '').slice(0, 300) } };
+  } catch (e) {
+    const status = (e as any)?.status;
+    console.error('termin_entwurf', status, (e as Error).message);
+    return { entwurf: null, grund: status === 401 ? 'schluessel_ungueltig' : 'fehler' };
+  }
+}
+
 // ---------- Ablauf ----------
 Deno.serve(async (req) => {
   START = Date.now();
@@ -1059,6 +1097,9 @@ Deno.serve(async (req) => {
 
     if (body.modus === 'jarvis') {
       return antwort({ ok: true, modus: 'jarvis', ...(await jarvisAntwort(body)) });
+    }
+    if (body.modus === 'termin_entwurf') {
+      return antwort({ ok: true, modus: 'termin_entwurf', ...(await terminEntwurf(body)) });
     }
     if (body.modus === 'mail_entwurf') {
       return antwort({ ok: true, modus: 'mail_entwurf', ...(await mailEntwurf(body)) });
