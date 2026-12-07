@@ -509,7 +509,7 @@ async function pushen(titel: string, text: string, nur: (abo: any) => boolean = 
 }
 
 /* Automatische Terminbestätigung: jeder NEUE Termin (angelegt nach dem Einschalten,
-   einstellungen.termin_bestaetigung = { aktiv, ab }) bekommt einmal die Bestätigungs-
+   einstellungen.termin_bestaetigung = { aktiv, ab }, nur Ersttermine) bekommt einmal die Bestätigungs-
    E-Mail des CRM (wie der Knopf „Bestätigung senden“). 3 Minuten Wartezeit, damit
    niemand doppelt sendet; schon bestätigte, abgesagte und vergangene Termine nicht. */
 async function bestaetigungenSenden(token: string) {
@@ -517,7 +517,7 @@ async function bestaetigungenSenden(token: string) {
   if (!st?.aktiv || !st.ab) return { aktiv: false };
   const jetzt = Date.now();
   const termine = (await termineHolen(token, berlinDatum(jetzt), berlinDatum(jetzt + 120 * 86400000)))
-    .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.confirmation_sent_at && !t.cancel_active
+    .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.confirmation_sent_at && !t.cancel_active && t.appointment_type === 'ersttermin'
       && t.created_at && new Date(t.created_at).getTime() >= new Date(st.ab).getTime()
       && jetzt - new Date(t.created_at).getTime() >= 3 * 60000
       && new Date(t.scheduled_at).getTime() > jetzt)
@@ -1098,6 +1098,28 @@ Deno.serve(async (req) => {
       const ok = ergebnisse.filter((e) => e.ok).length;
       console.log('berater_wechseln', body.berater, { ok, fehler: ergebnisse.length - ok });
       return antwort({ ok: true, modus: 'berater_wechseln', berater: body.berater, geaendert: ok, fehler: ergebnisse.length - ok, ergebnisse });
+    }
+
+    if (body.modus === 'bestaetigung_nachholen') {
+      // alle kommenden Termine ohne Bestätigung; senden nur mit "senden": true
+      const jetzt = Date.now();
+      const termine = (await termineHolen(token, berlinDatum(jetzt), berlinDatum(jetzt + 120 * 86400000)))
+        .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.cancel_active && !t.confirmation_sent_at && t.appointment_type === 'ersttermin' && new Date(t.scheduled_at).getTime() > jetzt)
+        .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
+      const liste = termine.map((t) => ({ id: t.id, datum: ortszeit(t.scheduled_at).datum, zeit: ortszeit(t.scheduled_at).zeit, berater: t.assigned_to_name, status: t.status, art: t.appointment_type, lead: t.lead_readable_id, kunde: t.lead_name }));
+      if (body.senden !== true) return antwort({ ok: true, probe: true, anzahl: liste.length, liste });
+      const ergebnisse: any[] = [];
+      for (const t of termine) {
+        if (!(await einmalig(`bestaetigung-${t.id}`))) { ergebnisse.push({ id: t.id, ok: false, meldung: 'schon versucht' }); continue; }
+        try {
+          const r = await fetch(`${CRM}/api/appointments/${t.id}/send-confirmation/`, { method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}' });
+          const j = await r.json().catch(() => null);
+          ergebnisse.push({ id: t.id, ok: r.ok, meldung: r.ok ? '' : String(j?.message || 'Status ' + r.status).slice(0, 160) });
+        } catch (e) { ergebnisse.push({ id: t.id, ok: false, meldung: String((e as Error).message).slice(0, 160) }); }
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      return antwort({ ok: true, gesendet: ergebnisse.filter((e) => e.ok).length, fehler: ergebnisse.filter((e) => !e.ok), anzahl: termine.length });
     }
 
     if (body.modus === 'bestaetigung_vorlagen') {
