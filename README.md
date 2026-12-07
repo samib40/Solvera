@@ -210,7 +210,9 @@ einmal: Eintrag in `erfolge`, Push an die Geräte des Partners, Meldung + Push a
 In der App erscheint beim Öffnen eine Feier-Ansicht (Konfetti, Fanfare, hochzählender Betrag).
 Partner aktivieren Handy-Benachrichtigungen unter Profil bzw. über den Hinweis auf der Übersicht.
 
-### Jarvis (Sprachassistent, Startseite der Vertriebsleitung)
+### Alissa (früher „Jarvis“, Sprachassistentin, Startseite der Vertriebsleitung)
+
+Im Code heißt sie weiterhin `jarvis`/`jv`; angezeigt wird „Alissa“, Weckwort „Alissa, …“ (auch „Jarvis“ funktioniert noch). Die Stimme wird über ein `<audio>`-Element abgespielt (auf dem iPad auch im Lautlos-Modus und nach Mikrofon-Nutzung), der Mund folgt einer vorab berechneten Lautstärke-Hüllkurve.
 
 Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das spricht (Sprachausgabe des Browsers) und zuhört (Spracherkennung von Safari/Chrome). Das frühere Dashboard ist für Admins ausgeblendet, der Leitstand liegt jetzt unter `#/admin/leitstand`.
 

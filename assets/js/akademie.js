@@ -306,7 +306,7 @@
     var abrNeu = !istAdmin() && S.abrechnungen ? S.abrechnungen.filter(function (a) { return !a.gesehen_am; }).length : 0;
     var mOffen = S.mitteilungen && !istAdmin() ? S.mitteilungen.filter(function (m) { return fuerMich(m) && !meineGelesen(m.id); }).length : 0;
     var P = {
-      start: istAdmin() ? ['', 'jarvis', 'Jarvis', h === ''] : ['', 'home', 'Übersicht', h === ''],
+      start: istAdmin() ? ['', 'jarvis', 'Alissa', h === ''] : ['', 'home', 'Übersicht', h === ''],
       leitstand: ['admin/leitstand', 'tacho', 'Leitstand', h === 'admin' && p[1] === 'leitstand'],
       dashboard: ['dashboard', 'tacho', 'Dashboard', h === 'dashboard'],
       lektionen: ['lektionen', 'buch', 'Lektionen', h === 'lektionen' || h === 'lektion'],
@@ -359,7 +359,7 @@
     tabs.innerHTML = haupt.map(function (k) {
       var x = P[k], z = zahl(k);
       return '<a href="#/' + x[0] + '"' + (x[3] ? ' class="is-active" aria-current="page"' : '') + '>' + ico(x[1]) +
-        (z ? '<span class="ak-zahl">' + z + '</span>' : '') + '<span>' + (k === 'start' && istAdmin() ? 'Jarvis' : TAB_KURZ[k]) + '</span></a>';
+        (z ? '<span class="ak-zahl">' + z + '</span>' : '') + '<span>' + (k === 'start' && istAdmin() ? 'Alissa' : TAB_KURZ[k]) + '</span></a>';
     }).join('') +
       '<button type="button" data-aktion="nav-mehr" aria-expanded="' + offen + '" aria-controls="ak-mehr"' + (restAktiv ? ' class="is-active"' : '') + '>' + ico('mehr') +
       (restZahl ? '<span class="ak-zahl">' + restZahl + '</span>' : '') + '<span>Mehr</span></button>';
@@ -838,10 +838,10 @@
       '<div class="jv-mitte"><canvas id="jv-gesicht" class="jv-gesicht" width="480" height="560" aria-hidden="true"></canvas>' +
       '<p class="jv-untertitel" id="jv-untertitel" aria-live="polite"></p><p class="jv-ich" id="jv-ich"></p></div>' +
       '<div class="jv-steuer">' +
-      '<button class="jv-mikro" type="button" data-aktion="jv-mikro" aria-label="Mit Jarvis sprechen">' + ico('mikro') + '</button>' +
-      '<form class="jv-eingabe" data-form="jarvis" autocomplete="off"><input class="input" name="frage" placeholder="Oder hier tippen … z. B. „Was steht morgen an?“" aria-label="Frage an Jarvis"><button class="btn btn-ghost btn-sm" type="submit">Fragen</button></form>' +
+      '<button class="jv-mikro" type="button" data-aktion="jv-mikro" aria-label="Mit Alissa sprechen">' + ico('mikro') + '</button>' +
+      '<form class="jv-eingabe" data-form="jarvis" autocomplete="off"><input class="input" name="frage" placeholder="Oder hier tippen … z. B. „Was steht morgen an?“" aria-label="Frage an Alissa"><button class="btn btn-ghost btn-sm" type="submit">Fragen</button></form>' +
       '<div class="jv-knoepfe">' +
-      '<button class="jv-knopf' + (J.dauerhaft ? ' an' : '') + '" type="button" data-aktion="jv-dauerhaft">' + ico('ohr') + '<span>Immer zuhören <small>„Jarvis, …“</small></span></button>' +
+      '<button class="jv-knopf' + (J.dauerhaft ? ' an' : '') + '" type="button" data-aktion="jv-dauerhaft">' + ico('ohr') + '<span>Immer zuhören <small>„Alissa, …“</small></span></button>' +
       '<button class="jv-knopf" type="button" data-aktion="jv-briefing">' + ico('jarvis') + '<span>Briefing</span></button>' +
       '<button class="jv-knopf" type="button" data-aktion="jv-tv">' + ico('vollbild') + '<span>TV-Modus</span></button>' +
       '</div></div>' +
@@ -853,7 +853,7 @@
       '<label class="jv-check"><input type="checkbox" data-jv-auto' + (v.autoBriefing === false ? '' : ' checked') + '> Morgens und abends automatisch vorlesen (TV-Modus)</label>' +
       '<p class="tiny">Tipp fürs iPad am Fernseher: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre „Nie“, Gerät ans Ladekabel. ' +
       (jvErkennungDa() ? '' : '<strong>Dieser Browser unterstützt keine Spracheingabe – bitte Safari oder Chrome verwenden.</strong> ') +
-      'Sprache wird vom Browser bzw. Apple/Google erkannt; Jarvis hört nur zu, solange „Immer zuhören“ an ist oder Sie das Mikrofon antippen.</p></div></details>' +
+      'Sprache wird vom Browser bzw. Apple/Google erkannt; Alissa hört nur zu, solange „Immer zuhören“ an ist oder Sie das Mikrofon antippen.</p></div></details>' +
       '</section>');
     document.body.classList.toggle('jv-tv', J.tv);
     jvUhr(); jvStatus(); jvUntertitel(J.untertitel || jvBegruessung(), true); jvIch(J.ich);
@@ -885,7 +885,7 @@
   }
   function jvStatus() {
     var t = document.getElementById('jv-status-text'); if (!t) return;
-    t.textContent = { bereit: J.dauerhaft ? 'Hört auf „Jarvis“' : 'Bereit', hoert: 'Hört zu …', denkt: 'Denkt nach …', spricht: 'Spricht' }[J.zustand] || '';
+    t.textContent = { bereit: J.dauerhaft ? 'Hört auf „Alissa“' : 'Bereit', hoert: 'Hört zu …', denkt: 'Denkt nach …', spricht: 'Spricht' }[J.zustand] || '';
     var k = document.querySelector('[data-aktion="jv-dauerhaft"]'); if (k) k.classList.toggle('an', J.dauerhaft);
   }
   function jvUntertitel(t, still) { J.untertitel = t; var el = document.getElementById('jv-untertitel'); if (el) { el.textContent = t; if (!still) { el.classList.remove('neu'); void el.offsetWidth; el.classList.add('neu'); } } }
@@ -1195,7 +1195,7 @@
     var morgen = /morgen/.test(t) && !/guten morgen/.test(t), heute = /heute/.test(t), woche = /woche/.test(t);
     if (/^(danke|vielen dank|dankeschön)/.test(t)) return 'Sehr gern.';
     if (/^(hallo|hi|hey|servus|guten (morgen|tag|abend))\W*$/.test(t)) return jvBegruessung();
-    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, Instagram und TikTok, nach Leads, Türen und Stornoquote fürs ganze Team oder einzelne Partner (heute, gestern, diese Woche, diesen Monat), wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
+    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Alissa. Fragen Sie mich nach Ihren Terminen, E-Mails, Instagram und TikTok, nach Leads, Türen und Stornoquote fürs ganze Team oder einzelne Partner (heute, gestern, diese Woche, diesen Monat), wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
     if (/wie spät|uhrzeit|wieviel uhr|wie viel uhr/.test(t)) return 'Es ist ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     if (/welcher tag|datum|den wievielten/.test(t)) return 'Heute ist ' + new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + '.';
     if (/übermorgen|woche|nächsten tage|kommenden tage|demnächst|sonst noch/.test(t) && /termin|kalender|steht|an\b|vor|geplant|los/.test(t) && !/lead|mail|video|insta|tiktok/.test(t)) return jvTermineWoche();
@@ -1256,20 +1256,29 @@
     if (sel && J.stimmen.length && sel.options.length <= 1) { var w = jvEinst().stimme; sel.innerHTML = J.stimmen.map(function (s) { return '<option value="' + esc(s.name) + '"' + (w === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join(''); }
   };
   /* Menschliche Stimme über die Server-Funktion (ElevenLabs/OpenAI), abgespielt per Web Audio mit Lippensynchronität */
+  /* Ton: ein <audio>-Element spielt die Stimme ab (auf dem iPad zuverlässig, auch im
+     Lautlos-Modus und nachdem das Mikrofon benutzt wurde). Der Mund folgt einer vorab
+     berechneten Lautstärke-Hüllkurve derselben MP3 (Web Audio nur zum Dekodieren). */
+  var JV_STILLE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
   function jvAudio() {
     var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-    if (!J.ac) {
-      J.ac = new AC(); J.analyser = J.ac.createAnalyser(); J.analyser.fftSize = 1024; J.analyser.smoothingTimeConstant = 0.5;
-      J.analyser.connect(J.ac.destination); J.pegelDaten = new Uint8Array(J.analyser.fftSize);
-    }
-    if (J.ac.state === 'suspended') J.ac.resume().catch(function () {});
+    if (!J.ac) J.ac = new AC();
     return J.ac;
   }
-  // iOS gibt Ton erst nach einer Berührung frei – bei der ersten Berührung entsperren
-  ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) {
+  function jvEl() {
+    if (!J.el) {
+      J.el = new Audio(); J.el.preload = 'auto'; J.el.setAttribute('playsinline', '');
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* älteres iOS */ }
+    }
+    return J.el;
+  }
+  // iOS gibt Ton erst nach einer Berührung frei – bei jeder Berührung (bis es geklappt hat) entsperren
+  ['pointerdown', 'touchend', 'keydown', 'click'].forEach(function (ev) {
     document.addEventListener(ev, function () {
-      if (!jvAktiv()) return; var ac = jvAudio(); if (!ac || J.entsperrt) return;
-      var q = ac.createBufferSource(); q.buffer = ac.createBuffer(1, 1, 22050); q.connect(ac.destination); q.start(0); J.entsperrt = true;
+      if (!jvAktiv() || J.entsperrt || J.audioSpricht) return;
+      var el = jvEl(); el.src = JV_STILLE;
+      var p = el.play(); if (p && p.then) p.then(function () { J.entsperrt = true; }).catch(function () {});
+      var ac = jvAudio(); if (ac && ac.state !== 'running') ac.resume().catch(function () {});
     }, { passive: true });
   });
   function jvTeile(text) {
@@ -1279,32 +1288,63 @@
     return teile;
   }
   function jvB64(b) { var bin = atob(b), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
-  function jvStopAudio() { (J.quellen || []).forEach(function (q) { try { q.onended = null; q.stop(); } catch (e) { /* egal */ } }); J.quellen = []; J.audioSpricht = false; }
+  function jvHuelle(b64) {
+    var ac = jvAudio(); if (!ac) return Promise.resolve(null);
+    return new Promise(function (ok) {
+      try {
+        ac.decodeAudioData(jvB64(b64), function (buf) {
+          var d = buf.getChannelData(0), schritt = Math.max(1, Math.round(buf.sampleRate * 0.02)), h = [];
+          for (var i = 0; i < d.length; i += schritt) { var sum = 0, n = Math.min(schritt, d.length - i); for (var k = 0; k < n; k++) sum += d[i + k] * d[i + k]; h.push(Math.sqrt(sum / n)); }
+          ok(h);
+        }, function () { ok(null); });
+      } catch (e) { ok(null); }
+    });
+  }
+  function jvStopAudio() {
+    J.audioSpricht = false; J.huelle = null;
+    if (J.el) { J.el.onended = J.el.onerror = null; try { J.el.pause(); } catch (e) { /* egal */ } }
+  }
+  function jvAbspielen(b64, nr) {
+    return new Promise(function (ok, nein) {
+      var el = jvEl();
+      el.onended = function () { ok(); }; el.onerror = function () { nein(new Error('wiedergabe')); };
+      el.src = 'data:audio/mpeg;base64,' + b64;
+      var p = el.play();
+      if (p && p.catch) p.catch(function (e) { nein(e); });
+    });
+  }
   async function jvSagenKi(text, nr) {
-    var ac = jvAudio(); if (!ac) return false;
     var teile = jvTeile(text);
-    // alle Teile gleichzeitig anfragen, nacheinander lückenlos abspielen – der erste kurze Teil kommt schnell
+    // alle Teile gleichzeitig anfragen, nacheinander abspielen – der erste kurze Teil kommt schnell
     var anfragen = teile.map(function (t) {
       return D.crmAufrufen('stimme', { text: t }).then(function (r) {
         if (!r || !r.audio) { if (r && (r.grund === 'kein_schluessel' || r.grund === 'demo' || r.grund === 'schluessel_ungueltig')) J.tts = false; throw new Error(r && r.grund || 'stimme'); }
-        return new Promise(function (ok, nein) { ac.decodeAudioData(jvB64(r.audio), ok, nein); });
+        return jvHuelle(r.audio).then(function (h) { return { b64: r.audio, huelle: h }; });
       });
     });
     anfragen.forEach(function (x) { x.catch(function () {}); });
-    var zeit = 0, gestartet = false;
+    var gestartet = false;
     for (var i = 0; i < anfragen.length; i++) {
-      var buf;
-      try { buf = await anfragen[i]; } catch (e) { if (!gestartet) return false; break; }
+      var teil;
+      try { teil = await anfragen[i]; } catch (e) { if (!gestartet) return false; break; }
       if (nr !== J.sprichNr) return true;                       // inzwischen etwas anderes gesagt
-      if (ac.state === 'suspended') { try { await ac.resume(); } catch (e2) { /* egal */ } }
-      if (ac.state !== 'running') return false;                 // Ton noch gesperrt → Browser-Stimme
-      var q = ac.createBufferSource(); q.buffer = buf; q.connect(J.analyser);
-      zeit = Math.max(zeit, ac.currentTime + 0.05); q.start(zeit); zeit += buf.duration;
-      J.quellen.push(q); gestartet = true; J.audioSpricht = true; J.tts = true;
-      if (i === anfragen.length - 1) q.onended = function () { if (nr === J.sprichNr) { J.audioSpricht = false; jvFertig(); } };
+      J.huelle = teil.huelle; J.audioSpricht = true;
+      if (!gestartet) { gestartet = true; J.tts = true; jvZustand('spricht'); }
+      try { await jvAbspielen(teil.b64, nr); }
+      catch (e) {
+        J.audioSpricht = false;
+        if (nr !== J.sprichNr) return true;
+        if (i === 0) {                                          // Ton gesperrt → Hinweis + Browser-Stimme
+          J.entsperrt = false;
+          toast('Ton ist gesperrt – bitte einmal auf den Bildschirm tippen.');
+          return false;
+        }
+        break;
+      }
+      if (nr !== J.sprichNr) return true;
     }
-    if (gestartet && J.quellen.length) { var letzte = J.quellen[J.quellen.length - 1]; if (!letzte.onended) letzte.onended = function () { if (nr === J.sprichNr) { J.audioSpricht = false; jvFertig(); } }; }
-    return gestartet;
+    if (nr === J.sprichNr) { J.audioSpricht = false; J.huelle = null; jvFertig(); }
+    return true;
   }
   function jvSagenBrowser(text) {
     if (!('speechSynthesis' in window)) { jvFertig(); return; }
@@ -1322,12 +1362,11 @@
     jvErkennungStop(); jvStopAudio();
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     var nr = J.sprichNr = (J.sprichNr || 0) + 1;
-    J.quellen = [];
     if (J.tts !== false) {
       jvZustand('denkt');
       var ok = false; try { ok = await jvSagenKi(text, nr); } catch (e) { ok = false; }
       if (nr !== J.sprichNr) return;
-      if (ok) { jvZustand('spricht'); return; }
+      if (ok) return;
     }
     jvZustand('spricht');
     jvSagenBrowser(text);
@@ -1347,7 +1386,7 @@
       for (var i = ev.resultIndex; i < ev.results.length; i++) { var x = ev.results[i][0].transcript; if (ev.results[i].isFinal) final += x; else zwischen += x; }
       var ganz = (final || zwischen).trim();
       if (einmal) { if (ganz) jvIch(ganz); if (final) { r.onend = null; r.stop(); J.erkLaeuft = false; jvFrage(final); } return; }
-      var treffer = /\b(jarvis|javis|dschawis|tschawis|service)\b[\s,.!:]*(.*)$/i.exec(ganz);
+      var treffer = /\b(alissa|alisa|alyssa|elisa|elissa|alissia|alicia|melissa|jarvis|javis|dschawis|tschawis|service)\b[\s,.!:]*(.*)$/i.exec(ganz);
       if (treffer || Date.now() < J.wartetBis) {
         jvZustand('hoert'); jvIch(treffer ? treffer[2] : ganz);
         if (!final) return;
@@ -1429,10 +1468,8 @@
   /* Gesicht aus einem Foto (Helligkeitsraster aus einstellungen.jarvis_gesicht, nur Admins).
      Mund öffnet sich beim Sprechen (Unterkiefer wird nach unten verschoben), Augen blinzeln. */
   function jvMundZiel(ms) {
-    if (J.audioSpricht && J.analyser) {
-      J.analyser.getByteTimeDomainData(J.pegelDaten);
-      var sum = 0; for (var i = 0; i < J.pegelDaten.length; i++) { var x = (J.pegelDaten[i] - 128) / 128; sum += x * x; }
-      var rms = Math.sqrt(sum / J.pegelDaten.length);
+    if (J.audioSpricht && J.huelle && J.el) {
+      var rms = J.huelle[Math.floor((J.el.currentTime + 0.03) / 0.02)] || 0;
       return Math.max(0, Math.min(1, (rms - 0.015) * 5.5));
     }
     // ohne Tonzugriff (Browser-Stimme): weiche Silbenbewegung statt Zufallssprüngen
@@ -4034,7 +4071,7 @@
     },
     'jv-dauerhaft': function () {
       J.dauerhaft = !J.dauerhaft; jvStatus();
-      if (J.dauerhaft) { jvErkennungStart(); toast('Jarvis hört jetzt zu. Sagen Sie z. B. „Jarvis, was steht morgen an?“'); }
+      if (J.dauerhaft) { jvErkennungStart(); toast('Alissa hört jetzt zu. Sagen Sie z. B. „Alissa, was steht morgen an?“'); }
       else jvErkennungStop();
     },
     'jv-briefing': function () { jvIch('Briefing'); jvSagen(jvBriefingText()); },
