@@ -989,7 +989,12 @@
       '<div class="jv-karte"><small>' + ico('kalender') + 'Morgen</small>' + (tm === null ? '<p>Kalender folgt mit dem nächsten Briefing.</p>' : tListe(tm)) + '</div>' +
       '<div class="jv-karte"><small>' + ico('brief') + 'E-Mails</small>' + (m ? '<p><b>' + (m.m.wichtig || []).length + '</b> wichtig · ' + (m.m.info || []).length + ' Info · ' + (m.m.werbung || 0) + ' Werbung</p><p class="tiny">Stand ' + relativ(m.b.erstellt_am) + '</p>' : '<p>Noch kein Briefing.</p>') + '</div>' +
       '<div class="jv-karte"><small>' + ico('pokal') + 'Leads</small><p><b>' + fmt(l.tagSumme) + '</b> heute · <b>' + fmt(l.wocheQ) + '</b> qualifiziert diese Woche</p>' +
-      (J.verkauf ? '<p class="tiny">Verkauf morgen: ' + J.verkauf.length + ' Termine' + (offen ? ', ' + offen + ' nicht übertragen' : ', alle übertragen') + '</p>' : '') + '</div>' +
+      '</div>' +
+      (J.verkauf ? '<div class="jv-karte jv-verkauf"><small>' + ico('kalender') + 'Verkauf morgen</small>' +
+        (J.verkauf.length ? '<ul>' + J.verkauf.map(function (t) { return '<li>' + (t.uebertragen_am ? '✅' : '⏳') + ' <b>' + esc(t.zeit || '') + '</b> ' + esc(String(t.berater || '').split(' ')[0]) + '</li>'; }).join('') + '</ul>' +
+          '<p class="tiny">' + J.verkauf.length + ' Termine · ' + (offen ? offen + ' nicht übertragen' : 'alle übertragen') + '</p>' : '<p>Keine Termine für morgen.</p>') +
+        (offen ? '<button class="jv-knopf jv-uebertragen" type="button" data-aktion="jv-uebertragen"' + (J.uebertraegt ? ' disabled' : '') + '>' + ico('rechts') + '<span>' + (J.uebertraegt ? 'Wird übertragen …' : 'Alle an Verkauf übertragen') + '</span></button>' : '') +
+        '</div>' : '') +
       (J.social && J.social.length ? (function () {
         var so = jvSocial();
         return '<div class="jv-karte"><small>' + ico('video') + 'Social Media</small>' + ['instagram', 'tiktok'].map(function (pf) {
@@ -1054,7 +1059,7 @@
     if (!J.verkauf.length) return 'Für morgen stehen beim Verkauf keine Termine.';
     var offen = J.verkauf.filter(function (t) { return !t.uebertragen_am; });
     return 'Morgen hat der Verkauf ' + J.verkauf.length + ' Termine. ' + (offen.length
-      ? (offen.length === 1 ? 'Einer ist' : offen.length + ' sind') + ' noch nicht übertragen: ' + jvListe(offen.map(function (t) { return jvUhrzeit(t.zeit) + ' bei ' + String(t.berater || '').split(' ')[0]; })) + '.'
+      ? (offen.length === 1 ? 'Einer ist' : offen.length + ' sind') + ' noch nicht übertragen: ' + jvListe(offen.map(function (t) { return jvUhrzeit(t.zeit) + ' bei ' + String(t.berater || '').split(' ')[0]; })) + '. Mit dem Knopf „Alle an Verkauf übertragen“ schicke ich sie rüber.'
       : 'Alle sind an den Verkauf übertragen.');
   }
   function jvSocialSagen(art) {
@@ -3995,6 +4000,23 @@
       else jvErkennungStop();
     },
     'jv-briefing': function () { jvIch('Briefing'); jvSagen(jvBriefingText()); },
+    'jv-uebertragen': function () {
+      if (J.uebertraegt) return;
+      var offen = (J.verkauf || []).filter(function (t) { return !t.uebertragen_am; });
+      if (!offen.length) { toast('Alle Termine für morgen sind schon übertragen.'); return; }
+      if (!confirm(offen.length + (offen.length === 1 ? ' Termin' : ' Termine') + ' für morgen jetzt an den Verkauf übertragen?')) return;
+      J.uebertraegt = true; jvKarten();
+      D.crmAufrufen('uebertragen_ausfuehren').then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.meldung) || 'Übertragung fehlgeschlagen');
+        var fehler = (r.ergebnisse || []).filter(function (e) { return e.ergebnis === 'fehler'; });
+        var text = (r.uebertragen ? r.uebertragen + (r.uebertragen === 1 ? ' Termin ist' : ' Termine sind') + ' jetzt an den Verkauf übertragen.' : 'Es wurde nichts Neues übertragen.') +
+          (r.schon ? ' ' + r.schon + ' waren schon übertragen.' : '') +
+          (fehler.length ? ' Bei ' + fehler.length + ' gab es einen Fehler: ' + jvListe(fehler.map(function (e) { return jvUhrzeit(e.zeit) + ' bei ' + String(e.berater || '').split(' ')[0]; })) + '.' : '');
+        toast(text); jvSagen(text);
+        return D.crmAufrufen('uebertragen').then(function (v) { if (v && v.termine) J.verkauf = v.termine; });
+      }).catch(function (e) { toast(e.message || 'Übertragung fehlgeschlagen'); })
+        .then(function () { J.uebertraegt = false; jvKarten(); });
+    },
     'jv-tv': function () { jvTv(!J.tv); if (J.tv) jvSagen(jvBegruessung()); },
     'pw-zeigen': function (el) {
       var i = el.parentNode.querySelector('input');
