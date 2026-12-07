@@ -897,6 +897,7 @@
     var heute = new Date(heuteIso() + 'T00:00:00');
     var auf = [
       D.jarvisBriefings().then(function (r) { J.briefings = r || []; }).catch(function () { if (J.briefings === null) J.briefings = []; }),
+      D.socialPosts().then(function (r) { J.social = r || []; }).catch(function () { if (!J.social) J.social = []; }),
       D.crmAufrufen('uebertragen').then(function (r) { J.verkauf = r && r.termine ? r.termine : []; }).catch(function () { if (J.verkauf === null) J.verkauf = []; }),
       D.routenPunkte(heute.toISOString(), new Date(heute.getTime() + 86400000).toISOString()).then(function (r) { J.punkte = r || []; }).catch(function () { if (J.punkte === null) J.punkte = []; })
     ];
@@ -933,12 +934,33 @@
     });
     return Object.keys(t).map(function (k) { var z = t[k]; z.minuten = Math.round((Date.now() - new Date(z.letzte).getTime()) / 60000); return z; });
   }
+  function jvSocial() {
+    var posts = J.social || [], heute = heuteIso(), vor7 = tagPlus(heute, -6);
+    var tagVon = function (x) { return x.veroeffentlicht_am ? new Date(x.veroeffentlicht_am).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' }) : ''; };
+    var r = { stand: posts.reduce(function (m, x) { return x.aktualisiert_am > m ? x.aktualisiert_am : m; }, ''), plattformen: {} };
+    ['instagram', 'tiktok'].forEach(function (pf) {
+      var l = posts.filter(function (x) { return x.plattform === pf; });
+      var w = l.filter(function (x) { return tagVon(x) >= vor7; });
+      var tage = {}; w.forEach(function (x) { tage[tagVon(x)] = 1; });
+      var best = w.slice().sort(function (a, c) { return (c.aufrufe || 0) - (a.aufrufe || 0); })[0] || null;
+      r.plattformen[pf] = {
+        heute: l.some(function (x) { return tagVon(x) === heute; }), letzter: l[0] || null,
+        woche: w.length, wocheTage: Object.keys(tage).length, aufrufe: w.reduce(function (a, x) { return a + (x.aufrufe || 0); }, 0),
+        follower: w.reduce(function (a, x) { return a + (x.neue_follower || 0); }, 0), best: best
+      };
+    });
+    return r;
+  }
+  function jvPfName(pf) { return pf === 'tiktok' ? 'TikTok' : 'Instagram'; }
   function jvKontext() {
-    var m = jvMails();
+    var m = jvMails(), so = jvSocial();
     return {
       termine_heute: jvTermine(jvTag(0)), termine_morgen: jvTermine(jvTag(1)),
       emails: m ? { stand: m.b.erstellt_am, zusammenfassung: m.b.text, wichtig: m.m.wichtig || [], info: m.m.info || [], werbung: m.m.werbung || 0 } : null,
       leads: jvLeads(), team_heute: jvTeam(),
+      social: { stand: so.stand, plattformen: so.plattformen, letzte_posts: (J.social || []).slice(0, 14).map(function (x) {
+        return { plattform: x.plattform, am: x.veroeffentlicht_am, typ: x.typ, text: String(x.text || '').slice(0, 120), aufrufe: x.aufrufe, reichweite: x.reichweite, likes: x.likes, kommentare: x.kommentare, shares: x.shares, gespeichert: x.gespeichert, schnitt_s: x.schnitt_s, dauer_s: x.dauer_s, voll_rate: x.voll_rate, skip_rate: x.skip_rate, neue_follower: x.neue_follower };
+      }) },
       verkauf_morgen: (J.verkauf || []).map(function (t) { return { zeit: t.zeit, berater: t.berater, uebertragen: !!t.uebertragen_am }; }),
       offene_meldungen: S.meldungen.filter(function (x) { return !x.gelesen; }).slice(0, 15).map(function (x) { return { art: x.art, text: x.text, zeit: x.erstellt_am }; })
     };
@@ -953,7 +975,14 @@
       '<div class="jv-karte"><small>' + ico('kalender') + 'Morgen</small>' + (tm === null ? '<p>Kalender folgt mit dem nächsten Briefing.</p>' : tListe(tm)) + '</div>' +
       '<div class="jv-karte"><small>' + ico('brief') + 'E-Mails</small>' + (m ? '<p><b>' + (m.m.wichtig || []).length + '</b> wichtig · ' + (m.m.info || []).length + ' Info · ' + (m.m.werbung || 0) + ' Werbung</p><p class="tiny">Stand ' + relativ(m.b.erstellt_am) + '</p>' : '<p>Noch kein Briefing.</p>') + '</div>' +
       '<div class="jv-karte"><small>' + ico('pokal') + 'Leads</small><p><b>' + fmt(l.tagSumme) + '</b> heute · <b>' + fmt(l.wocheQ) + '</b> qualifiziert diese Woche</p>' +
-      (J.verkauf ? '<p class="tiny">Verkauf morgen: ' + J.verkauf.length + ' Termine' + (offen ? ', ' + offen + ' nicht übertragen' : ', alle übertragen') + '</p>' : '') + '</div>';
+      (J.verkauf ? '<p class="tiny">Verkauf morgen: ' + J.verkauf.length + ' Termine' + (offen ? ', ' + offen + ' nicht übertragen' : ', alle übertragen') + '</p>' : '') + '</div>' +
+      (J.social && J.social.length ? (function () {
+        var so = jvSocial();
+        return '<div class="jv-karte"><small>' + ico('video') + 'Social Media</small>' + ['instagram', 'tiktok'].map(function (pf) {
+          var z = so.plattformen[pf];
+          return '<p>' + (z.heute ? '✅' : '⚠️') + ' <b>' + jvPfName(pf) + '</b> · ' + z.woche + ' Videos · ' + fmt(z.aufrufe) + ' Aufrufe (7 Tage)</p>';
+        }).join('') + '<p class="tiny">Stand ' + relativ(so.stand) + '</p></div>';
+      })() : '');
   }
 
   /* --- Befehle --- */
@@ -1000,11 +1029,35 @@
       ? (offen.length === 1 ? 'Einer ist' : offen.length + ' sind') + ' noch nicht übertragen: ' + jvListe(offen.map(function (t) { return jvUhrzeit(t.zeit) + ' bei ' + String(t.berater || '').split(' ')[0]; })) + '.'
       : 'Alle sind an den Verkauf übertragen.');
   }
+  function jvSocialSagen(art) {
+    if (!J.social) return 'Die Social-Media-Zahlen lade ich noch.';
+    if (!J.social.length) return 'Zu Instagram und TikTok habe ich noch keine Zahlen. Die kommen mit dem nächsten Abgleich.';
+    var so = jvSocial(), pfs = art === 'instagram' || art === 'tiktok' ? [art] : ['instagram', 'tiktok'];
+    var s = pfs.map(function (pf) {
+      var z = so.plattformen[pf], t = jvPfName(pf) + ': ';
+      t += z.heute ? 'Heute ist ein Video online. ' : 'Heute ist noch kein Video hochgeladen. ';
+      t += 'In den letzten sieben Tagen ' + (z.woche === 1 ? 'ein Beitrag' : z.woche + ' Beiträge') + ' an ' + z.wocheTage + ' von 7 Tagen, zusammen ' + fmt(z.aufrufe) + ' Aufrufe' + (z.follower ? ' und ' + z.follower + ' neue Follower' : '') + '. ';
+      if (z.best && z.best.aufrufe) {
+        t += 'Am besten lief „' + String(z.best.text || 'ohne Titel').split(/[\n.!?#]/)[0].slice(0, 60).trim() + '“ mit ' + fmt(z.best.aufrufe) + ' Aufrufen';
+        if (z.best.schnitt_s && z.best.dauer_s) t += ', im Schnitt ' + Math.round(z.best.schnitt_s) + ' von ' + Math.round(z.best.dauer_s) + ' Sekunden angeschaut';
+        else if (z.best.schnitt_s) t += ', im Schnitt ' + Math.round(z.best.schnitt_s) + ' Sekunden angeschaut';
+        t += '. ';
+      }
+      return t;
+    }).join(' ');
+    return (s + 'Stand ' + relativ(so.stand) + '.').replace(/\s+/g, ' ').trim();
+  }
+  function jvSocialFehlt() {
+    if (!J.social || !J.social.length || new Date().getHours() < 15) return '';
+    var so = jvSocial(), fehlt = ['instagram', 'tiktok'].filter(function (pf) { return !so.plattformen[pf].heute; });
+    return fehlt.length ? 'Übrigens: Auf ' + jvListe(fehlt.map(jvPfName)) + ' ist heute noch kein Video online.' : '';
+  }
   function jvBriefingText() {
     var h = new Date().getHours(), abend = h >= 15;
     var s = (h < 11 ? 'Guten Morgen' : h < 18 ? 'Hallo' : 'Guten Abend') + ', ' + (S.profil.vorname || 'Sami') + '. ';
     s += jvTermineSagen(abend ? 1 : 0) + ' ' + jvMailsSagen(false) + ' ' + jvLeadsSagen(false) + ' ';
     if (abend) s += jvVerkaufSagen(); else if (jvTeam().length) s += jvTeamSagen();
+    s += ' ' + jvSocialFehlt();
     return s.replace(/\s+/g, ' ').trim();
   }
   function jvLokal(f) {
@@ -1012,11 +1065,12 @@
     var morgen = /morgen/.test(t) && !/guten morgen/.test(t), heute = /heute/.test(t), woche = /woche/.test(t);
     if (/^(danke|vielen dank|dankeschön)/.test(t)) return 'Sehr gern.';
     if (/^(hallo|hi|hey|servus|guten (morgen|tag|abend))\W*$/.test(t)) return jvBegruessung();
-    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, den Leads von heute oder dieser Woche, wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
+    if (/wer bist du|was kannst du|hilfe/.test(t)) return 'Ich bin Jarvis. Fragen Sie mich nach Ihren Terminen, E-Mails, Instagram und TikTok, den Leads von heute oder dieser Woche, wer vom Team unterwegs ist oder ob die Termine für morgen an den Verkauf übertragen sind. Mit „Briefing“ fasse ich alles zusammen.';
     if (/wie spät|uhrzeit|wieviel uhr|wie viel uhr/.test(t)) return 'Es ist ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     if (/welcher tag|datum|den wievielten/.test(t)) return 'Heute ist ' + new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }) + '.';
     if ((morgen || heute) && /steht.*an|ist.*los|vor mir|geplant|plan/.test(t)) return jvTermineSagen(morgen ? 1 : 0);
     if (/briefing|überblick|zusammenfass|steht.*an|was gibt.?s neues|lagebericht|status/.test(t)) return jvBriefingText();
+    if (/insta|tiktok|tik tok|social|reel|video|aufrufe|views|follower|beitr|gepostet|hochgeladen/.test(t)) return jvSocialSagen(/insta/.test(t) ? 'instagram' : /tik ?tok/.test(t) ? 'tiktok' : '');
     if (/übertrag|verkauf/.test(t)) return jvVerkaufSagen();
     if (/termin|kalender|was hab ich|was habe ich/.test(t)) return jvTermineSagen(morgen ? 1 : 0);
     if (/mail|post|posteingang|nachricht/.test(t)) return jvMailsSagen(/kurz|wie viele/.test(t));

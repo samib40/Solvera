@@ -382,6 +382,7 @@
         return angemeldet('/functions/v1/crm-abgleich', { methode: 'POST', daten: Object.assign({ modus: modus }, extra || {}) });
       },
       jarvisBriefings: function () { return db('jarvis_briefings?select=*&order=erstellt_am.desc&limit=6'); },
+      socialPosts: function () { return db('social_posts?select=*&order=veroeffentlicht_am.desc&limit=80'); },
       terminStatus: function () { return db('termin_status?select=*'); },
       terminStatusSetzen: function (id, felder) {
         return db('termin_status?on_conflict=termin_id', { methode: 'POST', daten: Object.assign({ termin_id: id, aktualisiert_am: new Date().toISOString() }, felder),
@@ -943,6 +944,16 @@
             { tag: tag(m), von: '14:00', bis: '15:00', titel: 'Gespräch Energieplus', ort: 'Google Meet' }],
             mails: { wichtig: [{ von: 'Energieplus', betreff: 'Abrechnung November', worum: 'Die Provisionsabrechnung für November liegt bei.', todo: 'prüfen' },
               { von: 'Bewerber', betreff: 'Probetag', worum: 'Fragt nach einem Probetag nächste Woche.', todo: 'antworten' }], info: [{ von: 'Indeed', betreff: 'Rechnung' }], werbung: 8 } } }];
+      },
+      socialPosts: async function () {
+        mussAdmin();
+        var t = function (n, h) { var d = new Date(Date.now() - n * 86400000); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+        var j = new Date().toISOString();
+        return [
+          { plattform: 'tiktok', post_id: 't3', veroeffentlicht_am: t(0, 9), typ: 'VIDEO', text: 'Warum Strom 2027 teurer wird', aufrufe: 1840, likes: 96, kommentare: 12, shares: 9, dauer_s: 31, schnitt_s: 9.4, voll_rate: 18, neue_follower: 14, aktualisiert_am: j },
+          { plattform: 'instagram', post_id: 'i2', veroeffentlicht_am: t(1, 18), typ: 'VIDEO', text: 'Ein Tag im Vertrieb', aufrufe: 2310, reichweite: 1900, likes: 140, kommentare: 8, shares: 22, gespeichert: 15, dauer_s: 28, schnitt_s: 7.1, skip_rate: 41, aktualisiert_am: j },
+          { plattform: 'tiktok', post_id: 't2', veroeffentlicht_am: t(2, 17), typ: 'VIDEO', text: 'So viel verdient ein Berater', aufrufe: 5120, likes: 310, kommentare: 44, shares: 27, dauer_s: 24, schnitt_s: 11.2, voll_rate: 29, neue_follower: 51, aktualisiert_am: j },
+          { plattform: 'instagram', post_id: 'i1', veroeffentlicht_am: t(4, 12), typ: 'VIDEO', text: 'Photovoltaik in 30 Sekunden', aufrufe: 980, reichweite: 850, likes: 51, kommentare: 3, shares: 4, gespeichert: 6, dauer_s: 33, schnitt_s: 5.2, skip_rate: 55, aktualisiert_am: j }];
       },
       crmAufrufen: async function (modus, extra) {
         mussAdmin(); await new Promise(function (r) { setTimeout(r, 600); });

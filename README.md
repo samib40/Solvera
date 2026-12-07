@@ -220,6 +220,11 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - **Gesicht**: aus einem Foto berechnetes Helligkeitsraster (84 × 123 Punkte) in `einstellungen.jarvis_gesicht` – nur für Admins lesbar, nicht in den öffentlichen Dateien. Beim Sprechen öffnet sich der Mund (Unterkiefer wird verschoben), die Augen blinzeln. Fehlt der Eintrag, zeichnet Jarvis ein einfaches Ersatzgesicht.
 - **Daten für E-Mails und Kalender**: Tabelle `jarvis_briefings` (`supabase/erweiterung-jarvis.sql`, nur Admins lesen). Gefüllt von zwei geplanten Claude-Aufgaben (7:13 und 18:47 Uhr) mit Gmail- und Kalender-Connector; sie lesen nur und schreiben je ein Briefing (`art`, `text`, `daten.termine`, `daten.mails`).
 
+### Social Media (Instagram + TikTok)
+- Datenquelle: Windsor.ai (Connectors `instagram`, `tiktok_organic`), nur lesend. Tabelle `social_posts` (`supabase/erweiterung-social.sql`, nur Admin lesbar).
+- Geplante Aufgabe „Social-Media-Check“ täglich 18:53 Uhr: aktualisiert die Zahlen, schreibt ein Jarvis-Briefing (`art = 'social'`) und schickt eine Push-Nachricht – mit Warnung, wenn heute noch kein Video online ist; montags mit Wochenanalyse.
+- Jarvis: Karte „Social Media“ und Fragen wie „Wie laufen meine Videos?“ oder „Habe ich heute auf TikTok gepostet?“; abends erinnert das Briefing an fehlende Videos.
+
 ### Gebietsplanung (Admin)
 
 Menüpunkt **Gebietsplanung**, nur für Admins. Schlägt neue Gebiete mit **mindestens 250
