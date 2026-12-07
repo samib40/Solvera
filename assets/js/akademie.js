@@ -2961,7 +2961,7 @@
     var morgen = tagPlus(heuteIso(), 1);
 
     var html = '<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Callcenter</h1>' +
-      '<p>Termine von ' + esc((CC.daten && CC.daten.berater || []).join(', ') || 'den Beratern') + '. Am Vortag anrufen und im CRM „An Verkauf übertragen“ drücken – die Übertragung wird automatisch aus dem CRM-Verlauf erkannt.</p></div>' +
+      '<p>Termine von ' + esc((CC.daten && CC.daten.berater || []).join(', ') || 'den Beratern') + '. Am Vortag anrufen und mit „An Verkauf übertragen“ alle Termine des Tages auf einmal übertragen. Fällt ein Berater aus, im Kalender bei ihm „übergeben an …“ wählen – die Termine werden direkt im CRM umgetragen.</p></div>' +
       '<button class="btn btn-ghost btn-sm" type="button" data-aktion="cc-neu"' + (CC.laedt ? ' disabled' : '') + '>' + ico('laden') + (CC.laedt ? 'Lädt …' : 'Aktualisieren') + '</button></div>';
 
     if (CC.fehler) html += '<div class="ak-hinweis" style="margin-bottom:18px"><strong>Fehler:</strong> ' + esc(CC.fehler) + '</div>';
@@ -2985,12 +2985,16 @@
       }).join('') + '</ul></section>';
     }
 
-    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Anrufliste · ' + esc(tagName) + '</h2></div>' +
+    var offenUe = aktiv.length - uebertragen;
+    html += '<section class="ak-karte mt-24"><div class="ak-karte-kopf"><h2>Anrufliste · ' + esc(tagName) + '</h2>' +
+      (tag >= heuteIso() && offenUe > 0 ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="cc-uebertragen"' + (CC.uebertraegt ? ' disabled' : '') + '>' + ico('rechts') +
+        (CC.uebertraegt ? 'Wird übertragen …' : 'Alle ' + offenUe + ' an Verkauf übertragen') + '</button>' : '') + '</div>' +
       (amTag.length ? '<div class="ak-tabelle-rahmen"><table class="ak-tabelle ak-cc-liste"><thead><tr><th>Uhrzeit</th><th>Berater</th><th>Kunde</th><th>Telefon</th><th>Ort</th><th>Art</th><th>Angerufen</th><th>An Verkauf übertragen</th></tr></thead><tbody>' +
         amTag.map(function (t) {
           var st = CC.status[String(t.id)] || {};
           var abgesagt = t.status === 'abgesagt';
-          return '<tr class="' + (abgesagt ? 'ak-cc-abgesagt' : '') + '"><td class="zahlen"><b>' + esc(t.zeit) + '</b></td><td>' + esc(t.berater) + '</td>' +
+          return '<tr class="' + (abgesagt ? 'ak-cc-abgesagt' : '') + '"><td class="zahlen"><b>' + esc(t.zeit) + '</b></td><td>' + esc(t.berater) +
+            (abgesagt || t.datum < heuteIso() ? '' : ccWechselAuswahl([t.id], t.berater, 'Berater ändern')) + '</td>' +
             '<td><strong>' + esc(t.vorname + ' ' + t.nachname) + '</strong>' + (abgesagt ? '<small class="ak-tag err">abgesagt' + (t.absagegrund ? ': ' + esc(t.absagegrund) : '') + '</small>' : '') + '</td>' +
             '<td>' + (ccTelefon(t.mobil) || '') + (t.mobil && t.telefon ? '<br>' : '') + (ccTelefon(t.telefon) || '') + (!t.mobil && !t.telefon ? '<span class="muted">–</span>' : '') + '</td>' +
             '<td>' + esc([t.plz, t.ort].filter(Boolean).join(' ')) + (t.strasse ? '<small>' + esc(t.strasse) + '</small>' : '') + '</td>' +
@@ -3011,7 +3015,8 @@
           esc(new Date(d + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' })) + '</button></td>' +
           berater.map(function (b) {
             var l = termine.filter(function (t) { return t.datum === d && klein2(t.berater) === klein2(b); });
-            return '<td>' + (l.length ? l.map(function (t, k) {
+            var wechselIds = d >= heuteIso() ? l.filter(function (t) { return t.status !== 'abgesagt'; }).map(function (t) { return t.id; }) : [];
+            return '<td>' + (wechselIds.length ? ccWechselAuswahl(wechselIds, b, wechselIds.length === 1 ? 'Übergeben an …' : 'Alle ' + wechselIds.length + ' übergeben an …') : '') + (l.length ? l.map(function (t, k) {
               var f = k > 0 ? CC.fahrten.filter(function (x) { return x.datum === d && klein2(x.berater) === klein2(b) && x.bis_zeit === t.zeit; })[0] : null;
               return (f && f.minuten != null ? '<span class="ak-cc-fahrt' + (f.minuten > MAX_FAHRT ? ' zu-weit' : '') + '">' + ico('auto') + f.minuten + ' Minuten</span>' : '') +
                 '<div class="ak-cc-termin' + (t.status === 'abgesagt' ? ' abgesagt' : '') + '"><b>' + esc(t.zeit) + '</b> ' + esc(t.ort || t.plz || '') + '<small>' + esc(t.art || '') + (t.status === 'abgesagt' ? ' · abgesagt' : '') + '</small></div>';
@@ -3027,6 +3032,39 @@
     setzen(html);
   }
   function klein2(x) { return String(x || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function ccWechselAuswahl(ids, von, text) {
+    var andere = ((CC.daten && CC.daten.berater) || []).filter(function (b) { return klein2(b) !== klein2(von); });
+    if (!ids.length || !andere.length) return '';
+    return '<select class="select ak-cc-wechsel" data-cc-wechsel="' + esc(ids.join(',')) + '" data-von="' + esc(von) + '" aria-label="' + esc(text) + '"' + (CC.wechselt ? ' disabled' : '') + '>' +
+      '<option value="">' + esc(text) + '</option>' + andere.map(function (b) { return '<option value="' + esc(b) + '">→ ' + esc(b) + '</option>'; }).join('') + '</select>';
+  }
+  function ccWechseln(sel) {
+    var ids = sel.getAttribute('data-cc-wechsel').split(',').map(Number), von = sel.getAttribute('data-von'), nach = sel.value;
+    if (!nach) return;
+    var n = ids.length;
+    if (!confirm((n === 1 ? 'Den Termin' : 'Alle ' + n + ' Termine') + ' von ' + von + ' an ' + nach + ' übergeben?\n\nDas wird sofort im CRM-Kalender geändert.')) { sel.value = ''; return; }
+    CC.wechselt = true; var y = window.scrollY; vCallcenter(); window.scrollTo(0, y);
+    D.crmAufrufen('berater_wechseln', { termin_ids: ids, berater: nach }).then(function (r) {
+      if (!r || !r.ok) throw Object.assign(new Error((r && r.meldung) || 'Der Berater konnte nicht geändert werden.'), { anzeigen: true });
+      toast(r.fehler ? r.geaendert + ' geändert, ' + r.fehler + ' fehlgeschlagen: ' + ((r.ergebnisse || []).filter(function (e) { return !e.ok; })[0] || {}).meldung
+        : (r.geaendert === 1 ? 'Termin' : r.geaendert + ' Termine') + ' jetzt bei ' + nach + '.', !!r.fehler);
+    }).catch(fehlerZeigen).then(function () { CC.wechselt = false; return ccLaden(true); });
+  }
+  function ccUebertragen() {
+    var tag = CC.tag;
+    var offen = (CC.daten ? CC.daten.termine : []).filter(function (t) { return t.datum === tag && t.status !== 'abgesagt' && !t.uebertragen_am; });
+    if (!offen.length) { toast('Alle Termine an diesem Tag sind schon übertragen.'); return; }
+    var tagName = new Date(tag + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
+    if (!confirm(offen.length + (offen.length === 1 ? ' Termin' : ' Termine') + ' vom ' + tagName + ' jetzt an den Verkauf übertragen?')) return;
+    CC.uebertraegt = true; var y = window.scrollY; vCallcenter(); window.scrollTo(0, y);
+    return D.crmAufrufen('uebertragen_ausfuehren', { tag: tag }).then(function (r) {
+      if (!r || !r.ok) throw Object.assign(new Error((r && r.meldung) || 'Übertragung fehlgeschlagen.'), { anzeigen: true });
+      var fehler = (r.ergebnisse || []).filter(function (e) { return e.ergebnis === 'fehler'; });
+      toast((r.uebertragen ? r.uebertragen + (r.uebertragen === 1 ? ' Termin' : ' Termine') + ' an den Verkauf übertragen.' : 'Nichts Neues übertragen.') +
+        (r.schon ? ' ' + r.schon + ' waren schon übertragen.' : '') +
+        (fehler.length ? ' Fehler bei: ' + fehler.map(function (e) { return e.zeit + ' ' + String(e.berater || '').split(' ')[0] + (e.meldung ? ' (' + e.meldung + ')' : ''); }).join(', ') : ''), !!fehler.length);
+    }).catch(fehlerZeigen).then(function () { CC.uebertraegt = false; return ccLaden(true); });
+  }
 
   /* =======================================================================
      ROUTEN – angeklickte Häuser der Gebietsplanung auf der Karte
@@ -4089,6 +4127,7 @@
     csv: csvExport,
     'crm-abgleich': function () { return crmStarten('abgleich'); },
     'cc-neu': function () { return ccLaden(true); },
+    'cc-uebertragen': function () { if (!CC.uebertraegt) return ccUebertragen(); },
     'ton-test': function () { kaching(); },
     'push-test-lokal': async function () {
       var reg = await navigator.serviceWorker.getRegistration('./akademie');
@@ -4257,6 +4296,7 @@
     if (e.target.hasAttribute('data-jv-leads')) jvEinstSetzen('leadsSagen', e.target.checked);
     if (e.target.hasAttribute('data-jv-auto')) jvEinstSetzen('autoBriefing', e.target.checked);
     if (e.target.hasAttribute('data-abr-filter')) { ABR.filter = e.target.value; vAbrechnungenAdmin(); }
+    if (e.target.hasAttribute('data-cc-wechsel')) ccWechseln(e.target);
     if (e.target.hasAttribute('data-cc-feld')) {
       var ccId = Number(e.target.getAttribute('data-id')), ccFeld = e.target.getAttribute('data-cc-feld'), ccWert = e.target.checked, ccDaten = {};
       ccDaten[ccFeld] = ccWert;
