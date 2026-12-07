@@ -232,7 +232,7 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - Knopf „Alle X an Verkauf übertragen“ über der Anrufliste: überträgt alle offenen Termine des gewählten Tages (`uebertragen_ausfuehren` mit `tag`).
 
 ### Automatische Terminbestätigung (E-Mail an den Kunden)
-- Jede Minute (mit `modus: "leads"`) prüft die Edge Function neue Termine im CRM: angelegt nach dem Einschalten, mindestens 3 Minuten alt, nicht abgesagt, in der Zukunft, noch keine Bestätigung. Dafür wird einmal `POST /api/appointments/{id}/send-confirmation/` ausgelöst (wie der CRM-Knopf, Standardvorlage). Fehler (z. B. keine E-Mail-Adresse) erscheinen unter Meldungen.
+- Jede Minute (mit `modus: "leads"`) prüft die Edge Function neue Termine im CRM: nur Ersttermine der Berater aus der Callcenter-Liste (nicht Telefonate, nicht andere Mitarbeiter), angelegt nach dem Einschalten, mindestens 3 Minuten alt, nicht abgesagt, in der Zukunft, noch keine Bestätigung. Dafür wird einmal `POST /api/appointments/{id}/send-confirmation/` ausgelöst (wie der CRM-Knopf, Standardvorlage). Fehler (z. B. keine E-Mail-Adresse) erscheinen unter Meldungen.
 - Schalter: `einstellungen.termin_bestaetigung = {"aktiv": true, "ab": "<Zeitpunkt>"}`; ausschalten mit `"aktiv": false`.
 
 ### Jarvis-Stimme

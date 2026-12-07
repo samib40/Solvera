@@ -509,15 +509,17 @@ async function pushen(titel: string, text: string, nur: (abo: any) => boolean = 
 }
 
 /* Automatische Terminbestätigung: jeder NEUE Termin (angelegt nach dem Einschalten,
-   einstellungen.termin_bestaetigung = { aktiv, ab }, nur Ersttermine) bekommt einmal die Bestätigungs-
+   einstellungen.termin_bestaetigung = { aktiv, ab }, nur Ersttermine der Berater aus der Callcenter-Liste) bekommt einmal die Bestätigungs-
    E-Mail des CRM (wie der Knopf „Bestätigung senden“). 3 Minuten Wartezeit, damit
    niemand doppelt sendet; schon bestätigte, abgesagte und vergangene Termine nicht. */
 async function bestaetigungenSenden(token: string) {
   const st = (await db('einstellungen?select=wert&schluessel=eq.termin_bestaetigung'))?.[0]?.wert;
   if (!st?.aktiv || !st.ab) return { aktiv: false };
   const jetzt = Date.now();
+  const berater = await beraterListe();
   const termine = (await termineHolen(token, berlinDatum(jetzt), berlinDatum(jetzt + 120 * 86400000)))
     .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.confirmation_sent_at && !t.cancel_active && t.appointment_type === 'ersttermin'
+      && berater.some((b) => klein(b) === klein(t.assigned_to_name || ''))
       && t.created_at && new Date(t.created_at).getTime() >= new Date(st.ab).getTime()
       && jetzt - new Date(t.created_at).getTime() >= 3 * 60000
       && new Date(t.scheduled_at).getTime() > jetzt)
@@ -1103,8 +1105,10 @@ Deno.serve(async (req) => {
     if (body.modus === 'bestaetigung_nachholen') {
       // alle kommenden Termine ohne Bestätigung; senden nur mit "senden": true
       const jetzt = Date.now();
+      const berater = await beraterListe();
       const termine = (await termineHolen(token, berlinDatum(jetzt), berlinDatum(jetzt + 120 * 86400000)))
-        .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.cancel_active && !t.confirmation_sent_at && t.appointment_type === 'ersttermin' && new Date(t.scheduled_at).getTime() > jetzt)
+        .filter((t) => t.id && t.lead_id && t.status !== 'abgesagt' && !t.cancel_active && !t.confirmation_sent_at && t.appointment_type === 'ersttermin' &&
+          berater.some((b) => klein(b) === klein(t.assigned_to_name || '')) && new Date(t.scheduled_at).getTime() > jetzt)
         .sort((a, b) => String(a.scheduled_at).localeCompare(String(b.scheduled_at)));
       const liste = termine.map((t) => ({ id: t.id, datum: ortszeit(t.scheduled_at).datum, zeit: ortszeit(t.scheduled_at).zeit, berater: t.assigned_to_name, status: t.status, art: t.appointment_type, lead: t.lead_readable_id, kunde: t.lead_name }));
       if (body.senden !== true) return antwort({ ok: true, probe: true, anzahl: liste.length, liste });
