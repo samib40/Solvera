@@ -820,7 +820,7 @@
     zustand: 'bereit', verlauf: [], briefings: null, verkauf: null, punkte: null, ki: null,
     dauerhaft: false, tv: false, wach: null, erk: null, erkLaeuft: false, wartetBis: 0,
     pegel: 0, ziel: 0, raf: null, blinzeln: 0, stimmen: [], poll: null, geladenAm: 0,
-    untertitel: '', ich: ''
+    untertitel: '', ich: '', tts: null, quellen: [], sprichNr: 0
   };
   var JV_SPEICHER = 'solvera-jarvis';
   function jvEinst() { try { return JSON.parse(localStorage.getItem(JV_SPEICHER) || '{}'); } catch (e) { return {}; } }
@@ -1118,21 +1118,82 @@
     var sel = document.querySelector('[data-jv-stimme]');
     if (sel && J.stimmen.length && sel.options.length <= 1) { var w = jvEinst().stimme; sel.innerHTML = J.stimmen.map(function (s) { return '<option value="' + esc(s.name) + '"' + (w === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join(''); }
   };
-  function jvSagen(text) {
-    jvUntertitel(text);
-    if (!('speechSynthesis' in window)) { jvZustand('bereit'); return; }
-    jvErkennungStop();
-    speechSynthesis.cancel();
-    var saetze = text.match(/[^.!?]+[.!?]*/g) || [text], stimme = jvStimme(), rest = saetze.length;
-    jvZustand('spricht');
-    saetze.forEach(function (satz) {
-      var u = new SpeechSynthesisUtterance(satz.trim());
-      u.lang = 'de-DE'; if (stimme) u.voice = stimme; u.rate = 1.0; u.pitch = 1.0;
-      u.onboundary = function () { J.ziel = 0.6 + Math.random() * 0.4; };
-      u.onend = u.onerror = function () { if (--rest <= 0) jvFertig(); };
-      speechSynthesis.speak(u);
+  /* Menschliche Stimme über die Server-Funktion (ElevenLabs/OpenAI), abgespielt per Web Audio mit Lippensynchronität */
+  function jvAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    if (!J.ac) {
+      J.ac = new AC(); J.analyser = J.ac.createAnalyser(); J.analyser.fftSize = 1024; J.analyser.smoothingTimeConstant = 0.5;
+      J.analyser.connect(J.ac.destination); J.pegelDaten = new Uint8Array(J.analyser.fftSize);
+    }
+    if (J.ac.state === 'suspended') J.ac.resume().catch(function () {});
+    return J.ac;
+  }
+  // iOS gibt Ton erst nach einer Berührung frei – bei der ersten Berührung entsperren
+  ['pointerdown', 'touchend', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      if (!jvAktiv()) return; var ac = jvAudio(); if (!ac || J.entsperrt) return;
+      var q = ac.createBufferSource(); q.buffer = ac.createBuffer(1, 1, 22050); q.connect(ac.destination); q.start(0); J.entsperrt = true;
+    }, { passive: true });
+  });
+  function jvTeile(text) {
+    var saetze = text.match(/[^.!?]+[.!?]*\s*/g) || [text], teile = [], akt = '';
+    saetze.forEach(function (x) { var grenze = teile.length ? 420 : 160; if (akt && (akt + x).length > grenze) { teile.push(akt.trim()); akt = ''; } akt += x; });
+    if (akt.trim()) teile.push(akt.trim());
+    return teile;
+  }
+  function jvB64(b) { var bin = atob(b), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; }
+  function jvStopAudio() { (J.quellen || []).forEach(function (q) { try { q.onended = null; q.stop(); } catch (e) { /* egal */ } }); J.quellen = []; J.audioSpricht = false; }
+  async function jvSagenKi(text, nr) {
+    var ac = jvAudio(); if (!ac) return false;
+    var teile = jvTeile(text);
+    // alle Teile gleichzeitig anfragen, nacheinander lückenlos abspielen – der erste kurze Teil kommt schnell
+    var anfragen = teile.map(function (t) {
+      return D.crmAufrufen('stimme', { text: t }).then(function (r) {
+        if (!r || !r.audio) { if (r && (r.grund === 'kein_schluessel' || r.grund === 'demo' || r.grund === 'schluessel_ungueltig')) J.tts = false; throw new Error(r && r.grund || 'stimme'); }
+        return new Promise(function (ok, nein) { ac.decodeAudioData(jvB64(r.audio), ok, nein); });
+      });
     });
-    clearTimeout(jvSagen.t); jvSagen.t = setTimeout(function () { if (J.zustand === 'spricht' && !speechSynthesis.speaking) jvFertig(); }, 1500 + text.length * 120);
+    anfragen.forEach(function (x) { x.catch(function () {}); });
+    var zeit = 0, gestartet = false;
+    for (var i = 0; i < anfragen.length; i++) {
+      var buf;
+      try { buf = await anfragen[i]; } catch (e) { if (!gestartet) return false; break; }
+      if (nr !== J.sprichNr) return true;                       // inzwischen etwas anderes gesagt
+      if (ac.state === 'suspended') { try { await ac.resume(); } catch (e2) { /* egal */ } }
+      if (ac.state !== 'running') return false;                 // Ton noch gesperrt → Browser-Stimme
+      var q = ac.createBufferSource(); q.buffer = buf; q.connect(J.analyser);
+      zeit = Math.max(zeit, ac.currentTime + 0.05); q.start(zeit); zeit += buf.duration;
+      J.quellen.push(q); gestartet = true; J.audioSpricht = true; J.tts = true;
+      if (i === anfragen.length - 1) q.onended = function () { if (nr === J.sprichNr) { J.audioSpricht = false; jvFertig(); } };
+    }
+    if (gestartet && J.quellen.length) { var letzte = J.quellen[J.quellen.length - 1]; if (!letzte.onended) letzte.onended = function () { if (nr === J.sprichNr) { J.audioSpricht = false; jvFertig(); } }; }
+    return gestartet;
+  }
+  function jvSagenBrowser(text) {
+    if (!('speechSynthesis' in window)) { jvFertig(); return; }
+    speechSynthesis.cancel();
+    // ein einziger Satzfluss statt einzelner Sätze – keine Pausen dazwischen
+    var u = new SpeechSynthesisUtterance(text), stimme = jvStimme();
+    u.lang = 'de-DE'; if (stimme) u.voice = stimme; u.rate = 0.98; u.pitch = 1.0;
+    u.onend = u.onerror = function () { clearInterval(J.weiter); jvFertig(); };
+    speechSynthesis.speak(u);
+    // Chrome bricht lange Texte nach ~15 s ab – regelmäßig anstupsen
+    clearInterval(J.weiter); if (/Chrome/.test(navigator.userAgent) && !/Mobile|Android/.test(navigator.userAgent)) J.weiter = setInterval(function () { if (speechSynthesis.speaking) { speechSynthesis.pause(); speechSynthesis.resume(); } else clearInterval(J.weiter); }, 10000);
+  }
+  async function jvSagen(text) {
+    jvUntertitel(text);
+    jvErkennungStop(); jvStopAudio();
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    var nr = J.sprichNr = (J.sprichNr || 0) + 1;
+    J.quellen = [];
+    if (J.tts !== false) {
+      jvZustand('denkt');
+      var ok = false; try { ok = await jvSagenKi(text, nr); } catch (e) { ok = false; }
+      if (nr !== J.sprichNr) return;
+      if (ok) { jvZustand('spricht'); return; }
+    }
+    jvZustand('spricht');
+    jvSagenBrowser(text);
   }
   function jvFertig() { J.ziel = 0; jvZustand('bereit'); if (J.dauerhaft) setTimeout(jvErkennungStart, 350); }
 
@@ -1174,7 +1235,7 @@
   function jvBestaetigen() {
     // kurzer Ton statt Sprache, damit das Mikrofon offen bleibt
     try {
-      var c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain();
+      var c = jvAudio() || new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain();
       o.frequency.value = 880; o.connect(g); g.connect(c.destination);
       g.gain.setValueAtTime(0.0001, c.currentTime); g.gain.exponentialRampToValueAtTime(0.2, c.currentTime + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.25);
       o.start(); o.stop(c.currentTime + 0.3);
@@ -1217,7 +1278,7 @@
     setTimeout(function () {
       if (jvAktiv()) return;
       if (J.tv) jvTv(false);
-      jvErkennungStop(); if ('speechSynthesis' in window && J.zustand === 'spricht') speechSynthesis.cancel();
+      jvErkennungStop(); J.sprichNr = (J.sprichNr || 0) + 1; jvStopAudio(); if ('speechSynthesis' in window) speechSynthesis.cancel();
       J.zustand = 'bereit';
     }, 0);
   });
@@ -1230,6 +1291,18 @@
 
   /* Gesicht aus einem Foto (Helligkeitsraster aus einstellungen.jarvis_gesicht, nur Admins).
      Mund öffnet sich beim Sprechen (Unterkiefer wird nach unten verschoben), Augen blinzeln. */
+  function jvMundZiel(ms) {
+    if (J.audioSpricht && J.analyser) {
+      J.analyser.getByteTimeDomainData(J.pegelDaten);
+      var sum = 0; for (var i = 0; i < J.pegelDaten.length; i++) { var x = (J.pegelDaten[i] - 128) / 128; sum += x * x; }
+      var rms = Math.sqrt(sum / J.pegelDaten.length);
+      return Math.max(0, Math.min(1, (rms - 0.015) * 5.5));
+    }
+    // ohne Tonzugriff (Browser-Stimme): weiche Silbenbewegung statt Zufallssprüngen
+    var t = ms / 1000, s = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 4.2) * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 1.3));
+    var phrase = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 0.37);
+    return Math.max(0, Math.min(1, s * phrase));
+  }
   function jvFotoZeichnen(cv) {
     var G = J.gesicht, C = G.c, R = G.r, B = G.b, M = G.m, mu = M.mund;
     cv.style.aspectRatio = C + ' / ' + R;
@@ -1248,13 +1321,12 @@
       if (t - letztes < 33) return; letztes = t;
       if (cv.getBoundingClientRect().width !== W) groesse(); if (!W) return;
       var ms = t - start, z = J.zustand;
-      if (z === 'spricht' && Math.random() < 0.28) J.ziel = 0.2 + Math.random() * 0.8;
-      if (z !== 'spricht') J.ziel = 0;
-      J.pegel += (J.ziel - J.pegel) * (J.ziel > J.pegel ? 0.55 : 0.25);
+      J.ziel = z === 'spricht' ? jvMundZiel(ms) : 0;
+      J.pegel += (J.ziel - J.pegel) * (J.ziel > J.pegel ? 0.45 : 0.22);
       if (ms > naechstesBlinzeln) { J.blinzeln = 1; naechstesBlinzeln = ms + 2600 + Math.random() * 4200; }
       J.blinzeln = Math.max(0, J.blinzeln - 0.16);
       var zu = Math.sin(Math.min(1, J.blinzeln) * Math.PI);               // 0 offen … 1 geschlossen
-      var auf = J.pegel * 3.4;                                             // Mundöffnung in Rasterzeilen
+      var auf = J.pegel * 2.3;                                             // Mundöffnung in Rasterzeilen (stufenlos)
       var farbe = z === 'hoert' ? [150, 222, 255] : z === 'denkt' ? [205, 178, 255] : [236, 200, 110];
       var puls = z === 'denkt' ? 0.8 + 0.2 * Math.sin(ms / 170) : 1;
       var scan = ((ms / 2600) % 1.5 - 0.25) * R;
@@ -1263,16 +1335,20 @@
       var pfade = []; for (var k = 0; k < STUFEN; k++) pfade.push([]);
       for (var r = 0; r < R; r++) {
         for (var c = 0; c < C; c++) {
-          var v;
-          // Unterkiefer: alles unterhalb der Lippenlinie rutscht nach unten
-          var wKiefer = 1 - Math.pow((c - mu.x) / mu.kiefer, 2), wMund = 1 - Math.pow((c - mu.x) / mu.rx, 2);
-          if (auf > 0.05 && r > mu.y && wKiefer > 0) {
-            var auslauf = r <= mu.kinn ? 1 : Math.max(0, 1 - (r - mu.kinn) / 12);
-            var schub = auf * wKiefer * auslauf;
-            var innen = wMund > 0 ? auf * Math.sqrt(wMund) : 0;
-            if (r - mu.y < innen) v = (r - mu.y < 0.9 && auf > 1.4) ? 0.5 : 0.04;   // Mundinneres (oben Zähne)
-            else v = wert(r - schub, c);
-          } else v = B[r * C + c];
+          var v = B[r * C + c], yv = 0;
+          // Unterkiefer: Punkte unterhalb der Lippenlinie rutschen stufenlos nach unten.
+          // Im Mund reißt die Lücke auf (dunkel = offener Mund), an Wangen/Kinn dehnt sich die Haut weich.
+          if (auf > 0.01) {
+            var dxm = (c - mu.x), wKiefer = 1 - Math.pow(dxm / mu.kiefer, 2), wMund = 1 - Math.pow(dxm / (mu.rx * 0.92), 2);
+            if (r > mu.y && wKiefer > 0) {
+              var auslauf = r <= mu.kinn ? 1 : Math.max(0, 1 - (r - mu.kinn) / 10);
+              var rampe = Math.min(1, (r - mu.y) / Math.max(3, mu.kinn - mu.y));
+              var g = wMund > 0 ? rampe + (1 - rampe) * Math.sqrt(wMund) : rampe;
+              yv = auf * wKiefer * wKiefer * auslauf * g;
+            } else if (r <= mu.y && r > mu.y - 3 && wMund > 0) {
+              yv = -auf * 0.22 * Math.sqrt(wMund) * (1 - (mu.y - r) / 3);   // Oberlippe hebt sich leicht
+            }
+          }
           // Blinzeln: Augenfläche bekommt die Farbe des Lids darüber
           if (zu > 0.02) for (var e = 0; e < M.augen.length; e++) {
             var A = M.augen[e], d = Math.pow((c - A.x) / A.rx, 2) + Math.pow((r - A.y) / A.ry, 2);
@@ -1282,8 +1358,13 @@
           if (Math.abs(r - scan) < 2.2) v = Math.min(1, v + 0.22);
           v *= puls * (0.9 + 0.1 * Math.sin(ms / 260 + flimmern[r * C + c]));
           var stufe = Math.min(STUFEN - 1, Math.floor(v * STUFEN));
-          pfade[stufe].push(c, r);
+          pfade[stufe].push(c, r + yv);
         }
+      }
+      // Zähne andeuten, wenn der Mund weit offen ist
+      if (auf > 1.1) {
+        var zst = Math.min(STUFEN - 1, Math.floor((0.18 + 0.12 * (auf - 1.1)) * STUFEN));
+        for (var zc = Math.ceil(mu.x - mu.rx * 0.55); zc <= mu.x + mu.rx * 0.55; zc++) pfade[zst].push(zc, mu.y + 0.75);
       }
       ctx.clearRect(0, 0, W, H);
       for (var s2 = 0; s2 < STUFEN; s2++) {
@@ -3772,7 +3853,7 @@
 
   var AKTIONEN = {
     'jv-mikro': function () {
-      if (J.zustand === 'spricht') { speechSynthesis.cancel(); jvFertig(); return; }
+      if (J.zustand === 'spricht' || J.zustand === 'denkt') { J.sprichNr = (J.sprichNr || 0) + 1; jvStopAudio(); if ('speechSynthesis' in window) speechSynthesis.cancel(); jvFertig(); return; }
       if (J.zustand === 'hoert' && !J.dauerhaft) { jvErkennungStop(); jvZustand('bereit'); return; }
       jvErkennungStop(); J.wartetBis = 0; jvErkennungStart(true);
     },

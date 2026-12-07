@@ -220,6 +220,10 @@ Für Admins ist die Startseite der Akademie „Jarvis“: ein Pixel-Gesicht, das
 - **Gesicht**: aus einem Foto berechnetes Helligkeitsraster (84 × 123 Punkte) in `einstellungen.jarvis_gesicht` – nur für Admins lesbar, nicht in den öffentlichen Dateien. Beim Sprechen öffnet sich der Mund (Unterkiefer wird verschoben), die Augen blinzeln. Fehlt der Eintrag, zeichnet Jarvis ein einfaches Ersatzgesicht.
 - **Daten für E-Mails und Kalender**: Tabelle `jarvis_briefings` (`supabase/erweiterung-jarvis.sql`, nur Admins lesen). Gefüllt von zwei geplanten Claude-Aufgaben (7:13 und 18:47 Uhr) mit Gmail- und Kalender-Connector; sie lesen nur und schreiben je ein Briefing (`art`, `text`, `daten.termine`, `daten.mails`).
 
+### Jarvis-Stimme
+- Menschliche Stimme über die Server-Funktion (`modus: 'stimme'`): Secret `ELEVENLABS_API_KEY` (bevorzugt, optional `ELEVENLABS_STIMME` = Voice-ID) oder `OPENAI_API_KEY` (optional `OPENAI_STIMME`, Standard `nova`) in Supabase → Edge Functions → Secrets.
+- Wiedergabe per Web Audio; der Mund folgt der echten Lautstärke. Ohne Schlüssel spricht die Browser-/iPad-Stimme (am besten „Anna (Premium)“ in den iPad-Einstellungen laden).
+
 ### Social Media (Instagram + TikTok)
 - Datenquelle: Windsor.ai (Connectors `instagram`, `tiktok_organic`), nur lesend. Tabelle `social_posts` (`supabase/erweiterung-social.sql`, nur Admin lesbar).
 - Geplante Aufgabe „Social-Media-Check“ täglich 18:53 Uhr: aktualisiert die Zahlen, schreibt ein Jarvis-Briefing (`art = 'social'`) und schickt eine Push-Nachricht – mit Warnung, wenn heute noch kein Video online ist; montags mit Wochenanalyse.
