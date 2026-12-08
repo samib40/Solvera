@@ -851,6 +851,7 @@
       '<label>Stimme <select class="select" data-jv-stimme>' + (stimmen.length ? stimmen.map(function (s) {
         return '<option value="' + esc(s.name) + '"' + (v.stimme === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') : '<option>Standard</option>') + '</select></label>' +
       '<label class="jv-check"><input type="checkbox" data-jv-leads' + (v.leadsSagen === false ? '' : ' checked') + '> Neue Leads ansagen</label>' +
+      '<label class="jv-check"><input type="checkbox" data-jv-unterbrechen' + (v.unterbrechen === false ? '' : ' checked') + '> Unterbrechen mit „Alissa“, während sie spricht</label>' +
       '<label class="jv-check"><input type="checkbox" data-jv-auto' + (v.autoBriefing === false ? '' : ' checked') + '> Morgens und abends automatisch vorlesen (TV-Modus)</label>' +
       '<p class="tiny">Tipp fürs iPad am Fernseher: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre „Nie“, Gerät ans Ladekabel. ' +
       (jvErkennungDa() ? '' : '<strong>Dieser Browser unterstützt keine Spracheingabe – bitte Safari oder Chrome verwenden.</strong> ') +
@@ -883,6 +884,15 @@
   }
   function jvZustand(z) {
     J.zustand = z; var el = document.getElementById('jv'); if (el) el.setAttribute('data-zustand', z); jvStatus();
+    if ((z === 'spricht' || z === 'denkt') && jvUnterbrechenErlaubt() && !J.erkLaeuft) setTimeout(function () { jvErkennungStart(false, true); }, 0);
+  }
+  function jvUnterbrechenErlaubt() { return J.dauerhaft && jvEinst().unterbrechen !== false && jvErkennungDa() && jvAktiv(); }
+  // Alissa stoppt sofort (Ton, Browser-Stimme, laufende Anfrage) und hört zu
+  function jvUnterbrechen() {
+    J.sprichNr = (J.sprichNr || 0) + 1; J.frageNr = (J.frageNr || 0) + 1;
+    jvStopAudio(); clearInterval(J.weiter);
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    J.ziel = 0; jvZustand('hoert');
   }
   function jvStatus() {
     var t = document.getElementById('jv-status-text'); if (!t) return;
@@ -1455,10 +1465,28 @@
         ac.decodeAudioData(jvB64(b64), function (buf) {
           var d = buf.getChannelData(0), schritt = Math.max(1, Math.round(buf.sampleRate * 0.02)), h = [];
           for (var i = 0; i < d.length; i += schritt) { var sum = 0, n = Math.min(schritt, d.length - i); for (var k = 0; k < n; k++) sum += d[i + k] * d[i + k]; h.push(Math.sqrt(sum / n)); }
-          ok(h);
+          ok(jvGlaetten(h));
         }, function () { ok(null); });
       } catch (e) { ok(null); }
     });
+  }
+  /* Lautstärke → Mundöffnung 0…1: auf die laute Sprache des Clips normiert, leise Pausen schließen
+     den Mund, schnelles Öffnen (≈40 ms) und weiches Schließen (≈110 ms) – kein Zittern. */
+  function jvGlaetten(h) {
+    if (!h || !h.length) return h;
+    var sortiert = h.slice().sort(function (a, b) { return a - b; });
+    var laut = sortiert[Math.floor(sortiert.length * 0.9)] || 0.1, ruhe = Math.max(0.01, laut * 0.12);
+    var out = new Array(h.length), v = 0;
+    for (var i = 0; i < h.length; i++) {
+      var x = Math.max(0, (h[i] - ruhe) / Math.max(0.02, laut - ruhe));
+      x = Math.min(1, Math.sqrt(x)) * 0.85;
+      v += (x - v) * (x > v ? 0.5 : 0.18);
+      out[i] = v;
+    }
+    // kurzer gleitender Mittelwert gegen Restflackern
+    var m = new Array(out.length);
+    for (var j = 0; j < out.length; j++) m[j] = ((out[j - 1] || out[j]) + out[j] * 2 + (out[j + 1] || out[j])) / 4;
+    return m;
   }
   function jvStopAudio() {
     J.audioSpricht = false; J.huelle = null;
@@ -1521,7 +1549,7 @@
     jvUntertitel(text);
     jvErkennungStop(); jvStopAudio();
     if ('speechSynthesis' in window) speechSynthesis.cancel();
-    var nr = J.sprichNr = (J.sprichNr || 0) + 1;
+    var nr = J.sprichNr = (J.sprichNr || 0) + 1; J.sprichText = text;
     if (J.tts !== false) {
       jvZustand('denkt');
       var ok = false; try { ok = await jvSagenKi(text, nr); } catch (e) { ok = false; }
@@ -1534,10 +1562,13 @@
   function jvFertig() { J.ziel = 0; jvZustand('bereit'); if (J.dauerhaft) setTimeout(jvErkennungStart, 350); }
 
   /* --- Zuhören --- */
-  function jvErkennungStart(einmal) {
+  // nur eindeutige Namensformen, solange Alissa selbst spricht (sie soll sich nicht selbst unterbrechen)
+  var JV_WECK_STRENG = /\b(alissa|alisa|alyssa|elissa|alissia|jarvis)\b[\s,.!:]*(.*)$/i;
+  function jvErkennungStart(einmal, waehrend) {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { toast('Dieser Browser unterstützt keine Spracheingabe. Bitte Safari oder Chrome verwenden – oder tippen Sie die Frage ein.', true); return; }
-    if (J.erkLaeuft || J.zustand === 'spricht' || J.zustand === 'denkt' || !jvAktiv()) return;
+    if (J.erkLaeuft || !jvAktiv()) return;
+    if ((J.zustand === 'spricht' || J.zustand === 'denkt') && !(waehrend && jvUnterbrechenErlaubt())) return;
     var r = new SR(); J.erk = r;
     r.lang = 'de-DE'; r.interimResults = true; r.continuous = !einmal; r.maxAlternatives = 1;
     r.onstart = function () { J.erkLaeuft = true; if (einmal) jvZustand('hoert'); };
@@ -1546,6 +1577,12 @@
       for (var i = ev.resultIndex; i < ev.results.length; i++) { var x = ev.results[i][0].transcript; if (ev.results[i].isFinal) final += x; else zwischen += x; }
       var ganz = (final || zwischen).trim();
       if (einmal) { if (ganz) jvIch(ganz); if (final) { r.onend = null; r.stop(); J.erkLaeuft = false; jvFrage(final); } return; }
+      if (J.zustand === 'spricht' || J.zustand === 'denkt') {
+        var t2 = JV_WECK_STRENG.exec(ganz);
+        if (!t2 || JV_WECK_STRENG.test(J.sprichText || '')) return;   // nichts – oder sie sagt gerade selbst ihren Namen
+        jvUnterbrechen();
+        if (!final) { jvIch(t2[2]); return; }                          // Rest der Frage kommt gleich
+      }
       var treffer = /\b(alissa|alisa|alyssa|elisa|elissa|alissia|alicia|melissa|jarvis|javis|dschawis|tschawis|service)\b[\s,.!:]*(.*)$/i.exec(ganz);
       if (treffer || Date.now() < J.wartetBis) {
         jvZustand('hoert'); jvIch(treffer ? treffer[2] : ganz);
@@ -1564,6 +1601,7 @@
       J.erkLaeuft = false;
       if (J.zustand === 'hoert') jvZustand('bereit');
       if (J.dauerhaft && jvAktiv() && J.zustand === 'bereit') setTimeout(jvErkennungStart, 300);
+      else if ((J.zustand === 'spricht' || J.zustand === 'denkt') && jvUnterbrechenErlaubt()) setTimeout(function () { jvErkennungStart(false, true); }, 250);
     };
     try { r.start(); } catch (e) { J.erkLaeuft = false; }
   }
@@ -1629,13 +1667,12 @@
      Mund öffnet sich beim Sprechen (Unterkiefer wird nach unten verschoben), Augen blinzeln. */
   function jvMundZiel(ms) {
     if (J.audioSpricht && J.huelle && J.el) {
-      var rms = J.huelle[Math.floor((J.el.currentTime + 0.03) / 0.02)] || 0;
-      return Math.max(0, Math.min(1, (rms - 0.015) * 5.5));
+      return J.huelle[Math.floor((J.el.currentTime + 0.04) / 0.02)] || 0;
     }
-    // ohne Tonzugriff (Browser-Stimme): weiche Silbenbewegung statt Zufallssprüngen
-    var t = ms / 1000, s = 0.5 + 0.5 * Math.sin(t * 2 * Math.PI * 4.2) * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 1.3));
-    var phrase = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 0.37);
-    return Math.max(0, Math.min(1, s * phrase));
+    // ohne Tonzugriff (Browser-Stimme): ruhige Silbenbewegung mit kurzen Pausen
+    var t = ms / 1000, silbe = Math.max(0, Math.sin(t * 2 * Math.PI * 3.6));
+    var phrase = Math.max(0, Math.sin(t * 2 * Math.PI * 0.31) + 0.35);
+    return Math.min(0.7, Math.pow(silbe, 1.4) * 0.6 * Math.min(1, phrase));
   }
   function jvFotoZeichnen(cv) {
     var G = J.gesicht, C = G.c, R = G.r, B = G.b, M = G.m, mu = M.mund;
@@ -1656,31 +1693,35 @@
       if (cv.getBoundingClientRect().width !== W) groesse(); if (!W) return;
       var ms = t - start, z = J.zustand;
       J.ziel = z === 'spricht' ? jvMundZiel(ms) : 0;
-      J.pegel += (J.ziel - J.pegel) * (J.ziel > J.pegel ? 0.45 : 0.22);
+      J.pegel += (J.ziel - J.pegel) * (J.ziel > J.pegel ? 0.6 : 0.35);
       if (ms > naechstesBlinzeln) { J.blinzeln = 1; naechstesBlinzeln = ms + 2600 + Math.random() * 4200; }
       J.blinzeln = Math.max(0, J.blinzeln - 0.16);
       var zu = Math.sin(Math.min(1, J.blinzeln) * Math.PI);               // 0 offen … 1 geschlossen
-      var auf = J.pegel * 2.3;                                             // Mundöffnung in Rasterzeilen (stufenlos)
+      var auf = J.pegel * 1.7;                                             // Mundöffnung in Rasterzeilen (stufenlos)
       var farbe = z === 'hoert' ? [150, 222, 255] : z === 'denkt' ? [205, 178, 255] : [236, 200, 110];
       var puls = z === 'denkt' ? 0.8 + 0.2 * Math.sin(ms / 170) : 1;
       var scan = ((ms / 2600) % 1.5 - 0.25) * R;
       var dx = Math.sin(ms / 2700) * 1.6, dy = Math.sin(ms / 3400) * 1.2;
       var zelle = Math.min(W / C, H / R), ox = (W - zelle * C) / 2 + dx, oy = (H - zelle * R) / 2 + dy;
       var pfade = []; for (var k = 0; k < STUFEN; k++) pfade.push([]);
+      var unten = mu.unten || mu.y + 5, breiteK = Math.min(mu.kiefer, mu.rx * 1.9);
       for (var r = 0; r < R; r++) {
         for (var c = 0; c < C; c++) {
           var v = B[r * C + c], yv = 0;
-          // Unterkiefer: Punkte unterhalb der Lippenlinie rutschen stufenlos nach unten.
-          // Im Mund reißt die Lücke auf (dunkel = offener Mund), an Wangen/Kinn dehnt sich die Haut weich.
+          // Lippen öffnen sich: Unterlippe geht voll mit, das Kinn nur halb, darunter läuft es weich aus.
+          // Wangen bleiben ruhig – so wirkt es wie Sprechen statt wie ein dehnendes Gesicht.
           if (auf > 0.01) {
-            var dxm = (c - mu.x), wKiefer = 1 - Math.pow(dxm / mu.kiefer, 2), wMund = 1 - Math.pow(dxm / (mu.rx * 0.92), 2);
+            var dxm = (c - mu.x), wMund = 1 - Math.pow(dxm / mu.rx, 2), wKiefer = 1 - Math.pow(dxm / breiteK, 2);
             if (r > mu.y && wKiefer > 0) {
-              var auslauf = r <= mu.kinn ? 1 : Math.max(0, 1 - (r - mu.kinn) / 10);
-              var rampe = Math.min(1, (r - mu.y) / Math.max(3, mu.kinn - mu.y));
-              var g = wMund > 0 ? rampe + (1 - rampe) * Math.sqrt(wMund) : rampe;
-              yv = auf * wKiefer * wKiefer * auslauf * g;
+              var anteil;
+              if (r <= unten + 1) anteil = 1;
+              else if (r <= mu.kinn) anteil = 1 - 0.5 * (r - unten - 1) / Math.max(1, mu.kinn - unten - 1);
+              else anteil = Math.max(0, 0.5 - (r - mu.kinn) / 12);
+              var form = wMund > 0 ? Math.pow(wMund, 0.6) : 0;          // Mitte offen, Mundwinkel fast zu
+              var w = r <= unten + 1 ? form : form + (wKiefer * wKiefer - form) * Math.min(1, (r - unten - 1) / 4);
+              yv = auf * anteil * Math.max(0, w);
             } else if (r <= mu.y && r > mu.y - 3 && wMund > 0) {
-              yv = -auf * 0.22 * Math.sqrt(wMund) * (1 - (mu.y - r) / 3);   // Oberlippe hebt sich leicht
+              yv = -auf * 0.15 * Math.pow(wMund, 0.6) * (1 - (mu.y - r) / 3);   // Oberlippe hebt sich leicht
             }
           }
           // Blinzeln: Augenfläche bekommt die Farbe des Lids darüber
@@ -1694,11 +1735,6 @@
           var stufe = Math.min(STUFEN - 1, Math.floor(v * STUFEN));
           pfade[stufe].push(c, r + yv);
         }
-      }
-      // Zähne andeuten, wenn der Mund weit offen ist
-      if (auf > 1.1) {
-        var zst = Math.min(STUFEN - 1, Math.floor((0.18 + 0.12 * (auf - 1.1)) * STUFEN));
-        for (var zc = Math.ceil(mu.x - mu.rx * 0.55); zc <= mu.x + mu.rx * 0.55; zc++) pfade[zst].push(zc, mu.y + 0.75);
       }
       ctx.clearRect(0, 0, W, H);
       for (var s2 = 0; s2 < STUFEN; s2++) {
@@ -4532,6 +4568,7 @@
     if (e.target.hasAttribute('data-jv-stimme')) { jvEinstSetzen('stimme', e.target.value); jvSagen('So klinge ich jetzt.'); }
     if (e.target.hasAttribute('data-jv-leads')) jvEinstSetzen('leadsSagen', e.target.checked);
     if (e.target.hasAttribute('data-jv-auto')) jvEinstSetzen('autoBriefing', e.target.checked);
+    if (e.target.hasAttribute('data-jv-unterbrechen')) jvEinstSetzen('unterbrechen', e.target.checked);
     if (e.target.hasAttribute('data-abr-filter')) { ABR.filter = e.target.value; vAbrechnungenAdmin(); }
     if (e.target.hasAttribute('data-cc-wechsel')) ccWechseln(e.target);
     if (e.target.hasAttribute('data-cc-feld')) {
