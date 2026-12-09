@@ -22,7 +22,7 @@
 //                             dazu automatische Terminbestätigung per E-Mail für neue Termine
 //    { "modus": "push_test" }    Test-Benachrichtigung an alle Geräte
 //    { "modus": "uebertragen", "tag": "JJJJ-MM-TT" }   an Verkauf übertragen? (Standard: morgen)
-//    { "modus": "uebertragen_ausfuehren", "tag": "JJJJ-MM-TT" }   alle offenen Termine des Tages an Verkauf übertragen
+//    { "modus": "uebertragen_ausfuehren", "tag": "JJJJ-MM-TT", "termin_ids"?: [...] }   offene Termine des Tages (optional nur diese) an Verkauf übertragen
 //                             Termine der Berater mit Kundendaten (nur Admin,
 //                             live aus dem CRM, wird nicht gespeichert)
 //    { "modus": "gebiete_karte" }  Gebietsplanung: bestehende Gebiete mit Umriss + CRM-Mitarbeiter
@@ -1148,7 +1148,8 @@ Deno.serve(async (req) => {
       const tag = /^\d{4}-\d{2}-\d{2}$/.test(body.tag || '') ? body.tag : berlinDatum(Date.now() + 86400000);
       const berater = await beraterListe();
       const termine = (await termineHolen(token, tag, tag))
-        .filter((t) => t.status !== 'abgesagt' && t.lead_id && berater.some((b) => klein(b) === klein(t.assigned_to_name || '')));
+        .filter((t) => t.status !== 'abgesagt' && t.lead_id && berater.some((b) => klein(b) === klein(t.assigned_to_name || '')))
+        .filter((t) => !Array.isArray(body.termin_ids) || body.termin_ids.map(String).includes(String(t.id)));   // optional nur ausgewählte
       const ue = await uebertragungen(token, termine.map((t) => t.lead_id));
       const ergebnisse: any[] = [];
       const erledigt = new Set<string>();
