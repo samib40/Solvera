@@ -30,8 +30,21 @@
 <link rel="stylesheet" href="assets/css/style.css">
 <script>/* Modus vor dem ersten Anzeigen setzen, sonst blitzt Hell auf */
 (function(){try{if(localStorage.getItem('solvera-modus')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}})();</script>
+<script>/* Intro nur beim ersten Aufruf je Besuch – Startzustand sofort setzen */
+(function(){try{var r=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;if(!r&&sessionStorage.getItem('solvera-intro-gesehen')!=='1'&&!/[?&]intro=0\b/.test(location.search))document.documentElement.classList.add('intro-laeuft');}catch(e){}})();</script>
 </head>
 <body class="nur-bewerbung">
+
+<!-- Intro: goldene Splitter bilden das Wappen (assets/js/intro.js) -->
+<div class="intro" id="intro" aria-hidden="true">
+  <div class="intro-inhalt">
+    <div class="intro-wappen" data-bild="assets/img/wappen-panther-dunkel.svg">
+      <span class="intro-glanz"></span>
+    </div>
+    <div class="intro-text">Sales</div>
+  </div>
+  <button class="intro-ueberspringen" type="button" data-intro-weg>Überspringen</button>
+</div>
 
 <!-- Nur die Bewerbung: Link für Instagram, TikTok, Anzeigen und WhatsApp-Status.
      Fragen und Technik sind dieselben wie auf bewerben.html (bewerbung.js, forms.js). -->
@@ -194,5 +207,6 @@
 <script src="assets/js/main.js"></script>
 <script src="assets/js/forms.js"></script>
 <script src="assets/js/bewerbung.js"></script>
+<script src="assets/js/intro.js"></script>
 </body>
 </html>
