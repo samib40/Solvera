@@ -30,7 +30,7 @@
   var LABELS = {
     vorname: 'Vorname', nachname: 'Nachname', name: 'Name', email: 'E-Mail',
     telefon: 'Telefon', plz: 'PLZ', standort: 'Bundesland', start: 'Gewünschter Start',
-    erfahrung: 'Vertriebserfahrung', nachricht: 'Nachricht', firma: 'Unternehmen',
+    position: 'Bewerbung als', erfahrung: 'Vertriebserfahrung', fuehrerschein: 'Führerschein', nachricht: 'Nachricht', firma: 'Unternehmen',
     ansprechpartner: 'Ansprechpartner', position: 'Position', region: 'Region',
     menge: 'Lead-Bedarf pro Monat',
     haus: 'Gebäudetyp', dach: 'Dachausrichtung', stromkosten: 'Stromkosten pro Monat',
@@ -45,7 +45,7 @@
 
   var BETREFF = {
     lead:      'Anfrage über den Photovoltaik-Rechner',
-    bewerbung: 'Bewerbung als Vertriebspartner',
+    bewerbung: 'Bewerbung über die Website',
     firmen:    'Anfrage als Photovoltaik-Fachbetrieb'
   };
 
@@ -57,7 +57,7 @@
 
   var EINLEITUNG = {
     lead:      'Guten Tag, ich interessiere mich für ein unverbindliches Beratungsgespräch zur Photovoltaik.',
-    bewerbung: 'Guten Tag, ich bewerbe mich als Vertriebspartner.',
+    bewerbung: 'Guten Tag, hiermit bewerbe ich mich bei Solvera Sales.',
     firmen:    'Guten Tag, wir interessieren uns für Photovoltaik-Leads.'
   };
 
@@ -182,7 +182,8 @@
       '</div>' +
       '<div class="versand-wege">' +
         '<a class="btn btn-primary btn-lg" href="' + mailto + '">' + ICON_MAIL + ' Per E-Mail senden</a>' +
-        (wa ? '<a class="wa-btn" href="' + wa + '" target="_blank" rel="noopener">' + ICON_WA + ' Per WhatsApp senden</a>' : '') +
+        // Bewerbungen laufen bewusst nicht über WhatsApp
+        (wa && art !== 'bewerbung' ? '<a class="wa-btn" href="' + wa + '" target="_blank" rel="noopener">' + ICON_WA + ' Per WhatsApp senden</a>' : '') +
       '</div>' +
       '<details class="versand-details">' +
         '<summary>Es öffnet sich nichts? Angaben kopieren</summary>' +

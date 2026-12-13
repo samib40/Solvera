@@ -46,8 +46,10 @@ function chromiumSuchen() {
   const basis = '/opt/pw-browsers';
   if (fs.existsSync(basis)) {
     for (const eintrag of fs.readdirSync(basis)) {
-      const p = path.join(basis, eintrag, 'chrome-linux', 'chrome');
-      if (fs.existsSync(p)) return p;
+      for (const unter of ['chrome-linux', 'chrome-linux64']) {
+        const p = path.join(basis, eintrag, unter, 'chrome');
+        if (fs.existsSync(p)) return p;
+      }
     }
   }
   return null;

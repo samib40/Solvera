@@ -66,7 +66,8 @@ def sammle_bilder(klein):
     ordner = os.path.join(WURZEL, 'assets/img')
     return {n: daten_uri(f'assets/img/{n}', klein)
             for n in sorted(os.listdir(ordner))
-            if not n.startswith('.') and n not in NUR_FUER_SUCHMASCHINEN}
+            if not n.startswith('.') and n not in NUR_FUER_SUCHMASCHINEN
+            and os.path.isfile(os.path.join(ordner, n))}   # Unterordner gehören zur Akademie-App
 
 
 BRUECKE = '''
