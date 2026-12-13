@@ -1524,62 +1524,73 @@ input[type="range"]::-moz-range-thumb {
 .nur-bewerbung-fuss { text-align: center; font-size: .82rem; color: var(--txt-3); margin-top: 26px; }
 .nur-bewerbung-fuss a { color: inherit; }
 
-/* Intro vor der Bewerbung (intro.js): Splitter bilden das S, der Pfeil
-   schießt nach oben rechts und zieht den Vorhang nach oben weg. */
+/* Intro vor der Bewerbung (intro.js). Alles Vektorgrafik, damit es in jedem
+   Moment scharf bleibt: Eine goldene Linie zeichnet das S nach, es füllt sich,
+   die Buchstaben steigen auf, die Linien öffnen sich – dann schießt der Pfeil
+   nach oben rechts und zieht den Vorhang nach oben weg. */
 .intro { display: none; }
 html.intro-laeuft .intro {
   position: fixed; inset: 0; z-index: 9999;
   display: grid; place-items: center; overflow: hidden;
   background: radial-gradient(ellipse 75% 60% at 50% 44%, #fffaf3 0%, #fbf3e8 55%, #f1e5d4 100%);
-  perspective: 900px;
   transition: transform 1s cubic-bezier(.7, 0, .25, 1), visibility 1s;
 }
 html.intro-laeuft body { overflow: hidden; }
 .intro.ist-weg { transform: translateY(-100%); visibility: hidden; pointer-events: none; }
-.intro-inhalt { width: min(86vw, 520px); display: flex; flex-direction: column; align-items: center; transition: transform 1s cubic-bezier(.7, 0, .25, 1); }
-.intro.ist-weg .intro-inhalt { transform: translateY(-14vh); }
 
 /* Pfeil: Winkel und Strecke, entlang derer die Spitze davonschießt */
 .intro { --winkel: -45deg; --weit: 150vmax; --wx: calc(var(--weit) * .707); --wy: calc(var(--weit) * -.707); }
 
-/* Größenverhältnisse wie im Original-Logo: S = 34 % der Schriftbreite */
-.intro-logo { position: relative; width: 34%; aspect-ratio: 1100 / 1530; }
-.intro-logo::before {
-  content: ""; position: absolute; inset: -30% -40%;
-  background: radial-gradient(ellipse at center, rgba(220, 172, 109, .22), transparent 62%);
+.intro-buehne {
+  position: relative; width: min(88vw, 560px); aspect-ratio: 4870 / 3560;
+  transition: transform 1s cubic-bezier(.7, 0, .25, 1);
+}
+.intro.ist-weg .intro-buehne { transform: translateY(-14vh); }
+.intro-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+/* Das S: erst die Kontur als Linie, dann die Füllung */
+.intro-svg .i-zug {
+  fill: url(#ig); fill-opacity: 0;
+  stroke: url(#ig); stroke-width: 14; stroke-linejoin: round;
+  stroke-dasharray: 1 1; stroke-dashoffset: 1;
+}
+.intro-spitze .i-zug { fill: url(#ig2); stroke: url(#ig2); }
+
+/* Schriftzug: Buchstaben einzeln, Linien öffnen sich zur Seite */
+.intro-svg .i-wort path, .intro-svg .i-sales path {
+  fill: url(#ig); opacity: 0;
+  transform-box: fill-box; transform-origin: 50% 100%;
+}
+.intro-svg .i-wort path { transform: translateY(45%); }
+.intro-svg .i-sales path { transform: translateY(35%); }
+.intro-svg .i-sales .i-linie { opacity: 1; transform: scaleX(0); }
+.intro-svg .i-linie-l { transform-origin: 100% 50%; }
+.intro-svg .i-linie-r { transform-origin: 0 50%; }
+
+.intro-schein {
+  position: absolute; left: 22%; top: -14%; width: 56%; height: 90%;
+  background: radial-gradient(ellipse at center, rgba(220, 172, 109, .22), transparent 64%);
   opacity: 0;
 }
-.intro-splitter {
-  position: absolute; inset: 0; opacity: 0;
-  transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--dreh)) rotateY(var(--kipp)) scale(.72);
-  filter: blur(2.5px) brightness(1.25);
-  will-change: transform, opacity, filter;
-}
-.intro-splitter img, .intro-spitze { display: block; width: 100%; height: 100%; user-select: none; }
-.intro-spitze {
-  position: absolute; inset: 0; z-index: 3; opacity: 0;
-  transform: translate(-30px, 30px);
-  filter: drop-shadow(0 0 0 rgba(255, 230, 170, 0));
+.intro-glanz {
+  position: absolute; left: 33.88%; top: .56%; width: 33.26%; height: 63.48%; z-index: 2;
+  opacity: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 250, 238, .95) 50%, transparent 62%) no-repeat;
+  background-size: 260% 100%; background-position: 160% 0;
+  -webkit-mask: url("../img/logo-s-gold.svg") center / 100% 100% no-repeat;
+          mask: url("../img/logo-s-gold.svg") center / 100% 100% no-repeat;
+  mix-blend-mode: screen;
 }
 .intro-strahl {
-  position: absolute; z-index: 2; left: 97.5%; top: 40%;
+  position: absolute; z-index: 2; left: 66.61%; top: 25.81%;
   width: var(--weit); height: 3px; margin-top: -1.5px;
   transform-origin: 0 50%; transform: rotate(var(--winkel)) scaleX(0);
   background: linear-gradient(90deg, rgba(176, 128, 72, 0) 0%, rgba(196, 146, 84, .6) 55%, #b07a3c 100%);
   box-shadow: 0 0 12px 1px rgba(214, 164, 100, .5);
   border-radius: 3px;
 }
-.intro-glanz {
-  position: absolute; inset: 0; z-index: 4; opacity: 0; pointer-events: none;
-  background: linear-gradient(105deg, transparent 38%, rgba(255, 250, 238, .95) 50%, transparent 62%) no-repeat;
-  background-size: 260% 100%; background-position: 160% 0;
-  -webkit-mask: url("../img/logo-s-gold.svg") center / contain no-repeat;
-          mask: url("../img/logo-s-gold.svg") center / contain no-repeat;
-  mix-blend-mode: screen;
-}
-.intro-wort, .intro-text { display: block; width: 100%; height: auto; opacity: 0; user-select: none; }
-.intro-wort { margin-top: 4.6%; transform: translateY(10px); filter: blur(4px); }
-.intro-text { margin-top: 3.4%; transform: translateY(8px); }
+.intro-spitze { z-index: 3; }
+
 .intro-ueberspringen {
   position: absolute; right: 18px; bottom: max(20px, env(safe-area-inset-bottom));
   padding: 9px 15px; border-radius: 999px;
@@ -1589,27 +1600,30 @@ html.intro-laeuft body { overflow: hidden; }
 }
 .intro-ueberspringen:hover { color: #5a4224; border-color: rgba(120, 90, 50, .45); }
 
-.intro.laeuft .intro-splitter { animation: intro-splitter 1.6s cubic-bezier(.16, .84, .3, 1) var(--verz) forwards; }
-.intro.laeuft .intro-spitze  { animation: intro-spitze-ein .6s cubic-bezier(.2, .8, .3, 1) 1.55s forwards,
-                                          intro-spitze-los .75s cubic-bezier(.6, 0, .9, .4) 3.7s forwards; }
-.intro.laeuft .intro-strahl  { animation: intro-strahl .75s cubic-bezier(.6, 0, .9, .4) 3.7s forwards; }
-.intro.laeuft .intro-logo::before { animation: intro-ein 1.2s ease 2.05s forwards; }
-.intro.laeuft .intro-glanz   { animation: intro-glanz 1.1s ease-in-out 2.3s forwards; }
-.intro.laeuft .intro-wort    { animation: intro-wort 1s cubic-bezier(.2, .7, .2, 1) 2.55s forwards; }
-.intro.laeuft .intro-text    { animation: intro-text 1s cubic-bezier(.2, .7, .2, 1) 2.95s forwards; }
+/* Zeitplan */
+.intro.laeuft .i-zug        { animation: i-linie 1.35s cubic-bezier(.45, 0, .2, 1) .2s forwards, i-fuellen .8s ease 1.25s forwards; }
+.intro.laeuft .i-zug-2      { animation-delay: .55s, 1.35s; }
+.intro.laeuft .i-zug-3      { animation-delay: .85s, 1.5s; }
+.intro.laeuft .intro-schein { animation: i-ein 1.2s ease 1.5s forwards; }
+.intro.laeuft .intro-glanz  { animation: i-glanz 1.1s ease-in-out 1.95s forwards; }
+.intro.laeuft .i-wort path  { animation: i-steigen .75s cubic-bezier(.2, .75, .2, 1) calc(1.9s + var(--i) * .075s) forwards; }
+.intro.laeuft .i-sales path { animation: i-steigen .65s cubic-bezier(.2, .75, .2, 1) calc(2.55s + var(--i) * .06s) forwards; }
+.intro.laeuft .i-sales .i-linie { animation: i-linie-auf .9s cubic-bezier(.3, .7, .2, 1) 2.45s forwards; }
+.intro.laeuft .intro-spitze { animation: i-spitze-los .75s cubic-bezier(.6, 0, .9, .4) 3.7s forwards; }
+.intro.laeuft .intro-strahl { animation: i-strahl .75s cubic-bezier(.6, 0, .9, .4) 3.7s forwards; }
 
-@keyframes intro-splitter { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 1; transform: none; filter: none; } }
-@keyframes intro-spitze-ein { to { opacity: 1; transform: none; } }
-@keyframes intro-spitze-los {
-  0%   { opacity: 1; transform: none; filter: drop-shadow(0 0 0 rgba(255, 230, 170, 0)); }
-  15%  { opacity: 1; transform: translate(-6px, 6px); filter: drop-shadow(0 0 8px rgba(214, 164, 100, .8)); }
-  100% { opacity: 1; transform: translate(var(--wx), var(--wy)); filter: drop-shadow(0 0 12px rgba(214, 164, 100, .9)); }
+@keyframes i-linie    { to { stroke-dashoffset: 0; } }
+@keyframes i-fuellen  { to { fill-opacity: 1; stroke-opacity: 0; } }
+@keyframes i-ein      { to { opacity: 1; } }
+@keyframes i-glanz    { 0% { opacity: 1; background-position: 160% 0; } 100% { opacity: 1; background-position: -60% 0; } }
+@keyframes i-steigen  { to { opacity: 1; transform: none; } }
+@keyframes i-linie-auf { to { transform: none; } }
+@keyframes i-spitze-los {
+  0%   { transform: none; filter: none; }
+  15%  { transform: translate(-6px, 6px); filter: drop-shadow(0 0 8px rgba(214, 164, 100, .8)); }
+  100% { transform: translate(var(--wx), var(--wy)); filter: drop-shadow(0 0 12px rgba(214, 164, 100, .9)); }
 }
-@keyframes intro-strahl { from { transform: rotate(var(--winkel)) scaleX(0); } to { transform: rotate(var(--winkel)) scaleX(1); } }
-@keyframes intro-ein { to { opacity: 1; } }
-@keyframes intro-glanz { 0% { opacity: 1; background-position: 160% 0; } 100% { opacity: 1; background-position: -60% 0; } }
-@keyframes intro-wort { from { opacity: 0; transform: translateY(10px) scale(1.04); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
-@keyframes intro-text { from { opacity: 0; transform: translateY(8px); clip-path: inset(0 50% 0 50%); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+@keyframes i-strahl { from { transform: rotate(var(--winkel)) scaleX(0); } to { transform: rotate(var(--winkel)) scaleX(1); } }
 
 /* Nach dem Intro gleitet die Bewerbung herein */
 .intro-fertig .nur-bewerbung-main { animation: intro-nachkommen 1s cubic-bezier(.2, .7, .2, 1) both; }
