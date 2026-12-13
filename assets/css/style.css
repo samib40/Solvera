@@ -532,6 +532,13 @@ body.nav-open { overflow: hidden; }
 .opt.is-selected svg { color: var(--brass-light); }
 
 /* Dichte Auswahl, z. B. 16 Bundesländer in der Bewerbung */
+/* Dank nach der Bewerbung */
+.bew-danke { text-align: center; padding: clamp(28px, 5vw, 48px) 20px; }
+.calc .bew-danke { border: 0; background: none; border-radius: 0; }
+.bew-danke .versand-haken { margin: 0 auto 18px; width: 56px; height: 56px; }
+.bew-danke h3 { font-size: 1.35rem; }
+.bew-danke p { margin-top: 8px; }
+
 .opt-grid-dicht { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 .opt-grid-dicht .opt { min-height: 54px; padding: 12px 10px; font-size: .86rem; line-height: 1.25; }
 @media (max-width: 560px) {

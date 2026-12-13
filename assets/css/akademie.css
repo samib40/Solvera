@@ -733,6 +733,8 @@ a.ak-beitrag:hover { border-color: var(--brass-line); }
 .ak-abr-admin li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .ak-abr-admin li:last-child { border-bottom: 0; }
 .ak-abr-admin li > div:first-child { flex: 1 1 240px; min-width: 0; }
+.ak-bewerber .ak-bew-status { width: auto; min-width: 0; padding-top: 7px; padding-bottom: 7px; font-size: .86rem; }
+.ak-bewerber .ak-knoepfe .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ak-abr-admin small { display: block; font-size: .8rem; color: var(--txt-3); margin-top: 2px; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .ak-zwei { grid-template-columns: 1fr; } }
 .ak-abr .ak-knoepfe, .ak-abr-admin .ak-knoepfe { margin-top: 0; }

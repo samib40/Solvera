@@ -318,6 +318,13 @@
         return angemeldet('/storage/v1/object/videos/' + pfad, { methode: 'DELETE' });
       },
 
+      /* ---- Bewerber von der Website (nur Admins lesen; supabase/erweiterung-bewerber.sql) ---- */
+      bewerber: function () { return db('bewerber?select=*&order=erstellt_am.desc&limit=500'); },
+      bewerberAendern: function (id, felder) {
+        return db('bewerber?id=eq.' + encodeURIComponent(id), { methode: 'PATCH', daten: felder, kopf: hinterlegen() });
+      },
+      bewerberLoeschen: function (id) { return db('bewerber?id=eq.' + encodeURIComponent(id), { methode: 'DELETE' }); },
+
       /* ---- Provisionsabrechnungen (privater Bucket "abrechnungen", Ordner je Partner) ---- */
       abrechnungen: function () { return db('abrechnungen?select=*&order=erstellt_am.desc'); },
       abrechnungHochladen: async function (nutzerId, datei, felder) {
@@ -1024,6 +1031,33 @@
       },
       videoLoeschen: function (pfad) {
         return videoDb('readwrite', function (st) { st.delete(pfad); }).catch(function () {});
+      },
+
+      /* Bewerber im Demo-Modus: zwei Beispiele, ab dem ersten Aufruf im Browser gespeichert */
+      bewerber: async function () {
+        mussAdmin(); var s = laden();
+        if (!s.bewerber) {
+          s.bewerber = [
+            { id: uuid(), position: 'Vertriebsmitarbeiter', erfahrung: 'Nein', fuehrerschein: 'Ja', bundesland: 'Baden-Württemberg',
+              vorname: 'Lena', nachname: 'Beispiel', telefon: '0151 23456789', email: 'lena@beispiel.de', einwilligung: true,
+              status: 'neu', notiz: '', erstellt_am: vor(0, 2) },
+            { id: uuid(), position: 'Teamleiter', erfahrung: 'Ja', fuehrerschein: 'Ja', bundesland: 'Bayern',
+              vorname: 'Jonas', nachname: 'Muster', telefon: '0172 9876543', email: 'jonas@beispiel.de', einwilligung: true,
+              status: 'kontaktiert', notiz: 'Rückruf Montag', erstellt_am: vor(2) }
+          ];
+          sichern();
+        }
+        return kopie(s.bewerber).sort(function (a, b) { return b.erstellt_am.localeCompare(a.erstellt_am); });
+      },
+      bewerberAendern: async function (id, felder) {
+        mussAdmin(); var s = laden();
+        var b = (s.bewerber || []).filter(function (x) { return x.id === id; })[0];
+        if (b) { Object.assign(b, felder); sichern(); }
+        return b ? [kopie(b)] : [];
+      },
+      bewerberLoeschen: async function (id) {
+        mussAdmin(); var s = laden();
+        s.bewerber = (s.bewerber || []).filter(function (x) { return x.id !== id; }); sichern();
       },
 
       /* Abrechnungen im Demo-Modus: Dateien im IndexedDB-Speicher dieses Browsers */
