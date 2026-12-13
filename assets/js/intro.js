@@ -2,7 +2,7 @@
    Solvera Sales – Intro vor der Bewerbung (bewerbung.html)
 
    Goldene Splitter fliegen zusammen und bilden das S aus dem Logo, die
-   Pfeilspitze setzt sich an, „SOLVERA SALES“ erscheint. Dann schießt der
+   Pfeilspitze setzt sich an, der Schriftzug aus dem Logo erscheint. Dann schießt der
    Pfeil mit einem Lichtstrahl nach oben rechts und zieht das Intro nach oben
    weg – darunter kommt die Bewerbung. Etwa fünf Sekunden, überspringbar.
 
