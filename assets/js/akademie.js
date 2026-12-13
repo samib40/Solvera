@@ -13,6 +13,7 @@
      #/admin/inhalte       Lektionen und Beiträge pflegen
      #/admin/lektion/<id|neu>, #/admin/beitrag/<id|neu>
      #/admin/meldungen     Benachrichtigungen
+     #/admin/bewerber      Bewerbungen von der Website (nur Admins)
    Daten kommen ausschließlich über window.AkademieDaten.
    ========================================================================= */
 (function () {
@@ -232,6 +233,7 @@
     var crmAdminP = admin ? weich(function () { return Promise.all([D.crmAbgleiche(), D.einstellung('crm_storno')]); }) : null;
     var erfP = weich(function () { return D.erfolge(); });
     var abrP = weich(function () { return D.abrechnungen(); });
+    var bewP = admin ? weich(function () { return D.bewerber(); }) : null;
     // unbehandelte Ablehnungen vermeiden, falls die Pflichtdaten zuerst scheitern
     if (profileP) profileP.catch(function () {});
 
@@ -265,6 +267,7 @@
     var er = await erfP; S.erfolge = er.ok ? er.w || [] : [];
     var ab = await abrP;
     if (ab.ok) { S.abrechnungen = ab.w || []; S.abrFehlt = false; } else { S.abrechnungen = []; S.abrFehlt = true; }
+    if (bewP) { var bw = await bewP; S.bewerber = bw.ok ? bw.w || [] : []; S.bewFehlt = !bw.ok; }
     S.geladen = true;
   }
 
@@ -279,6 +282,10 @@
         toast(neueste ? neueste.text : 'Neue Meldung');
         if (window.Notification && Notification.permission === 'granted' && neueste) {
           try { new Notification('Solvera Akademie', { body: neueste.text, icon: 'assets/img/favicon-192.png' }); } catch (e) { /* egal */ }
+        }
+        if (neueste && neueste.art === 'bewerbung') {
+          await bewerberNeuLaden();
+          if (pfad()[1] === 'bewerber') vBewerber();
         }
         if (/^admin\/?$/.test(pfad().join('/')) || pfad()[1] === 'partner') {
           var r = await Promise.all([D.alleProfile(), D.fortschritt()]);
@@ -317,6 +324,7 @@
       abrechnungen: ['abrechnungen', 'text', 'Abrechnungen' + (abrNeu ? ' <span class="ak-zahl">' + abrNeu + '</span>' : ''), h === 'abrechnungen'],
       abrechnungenAdmin: ['admin/abrechnungen', 'text', 'Abrechnungen', h === 'admin' && p[1] === 'abrechnungen'],
       partner: ['admin', 'gruppe', 'Partner', h === 'admin' && (!p[1] || p[1] === 'partner')],
+      bewerber: ['admin/bewerber', 'nutzer', 'Bewerber' + (bewNeu() ? ' <span class="ak-zahl">' + bewNeu() + '</span>' : ''), h === 'admin' && p[1] === 'bewerber'],
       team: ['admin/team', 'pokal', 'Team', h === 'admin' && /team|leistung|bewertung/.test(p[1] || '')],
       callcenter: ['admin/callcenter', 'telefon', 'Callcenter', h === 'admin' && p[1] === 'callcenter'],
       routen: ['admin/routen', 'karte', 'Routen', h === 'admin' && p[1] === 'routen'],
@@ -328,7 +336,7 @@
     };
     /* Reihenfolge: Admin nach Wunsch der Vertriebsleitung, Partner wie gehabt */
     var reihe = istAdmin()
-      ? ['start', 'leitstand', 'team', 'partner', 'routen', 'gebiete', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
+      ? ['start', 'leitstand', 'team', 'partner', 'bewerber', 'routen', 'gebiete', 'callcenter', 'lektionen', 'abrechnungenAdmin', 'neuigkeiten', 'meldungen', 'mitteilungenAdmin', 'inhalte', 'crm', 'profil']
       : ['start'].concat(darf('team') ? ['team'] : [], darf('routen') ? ['routen'] : [],
           ['dashboard', 'lektionen', 'abrechnungen', 'neuigkeiten', 'route', 'mitteilungenPartner', 'profil']);
     var punkte = reihe.map(function (k) { return P[k]; });
@@ -2388,7 +2396,7 @@
   }
 
   function vMeldungen() {
-    var sym = { registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr', abrechnung: 'text', erfolg: 'pokal' };
+    var sym = { bewerbung: 'nutzer', registrierung: 'nutzer', abgeschlossen: 'haken', stufe: 'stern', antwort: 'brief', fahrzeit: 'auto', erinnerung: 'telefon', feierabend: 'uhr', abrechnung: 'text', erfolg: 'pokal' };
     var kannDesktop = window.Notification && Notification.permission === 'default';
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Meldungen</h1>' +
       '<p>Neue Registrierungen und abgeschlossene Videos. Per E-Mail kommen sie, sobald der Mail-Versand eingerichtet ist (siehe Anleitung).</p></div>' +
@@ -2396,7 +2404,7 @@
       '<section class="ak-karte">' + (S.meldungen.length ? S.meldungen.map(function (m) {
         var p = S.profile.filter(function (x) { return x.id === m.nutzer_id; })[0];
         return '<div class="ak-meldung' + (m.gelesen ? '' : ' ungelesen') + '"><span class="ak-symbol ' + (m.art === 'abgeschlossen' ? 'fertig' : m.art === 'stufe' ? 'gold' : 'laeuft') + '">' + ico(sym[m.art] || 'glocke') + '</span>' +
-          '<div class="txt">' + (p ? '<a href="#/admin/partner/' + esc(p.id) + '">' + esc(m.text) + '</a>' : esc(m.text)) + '<small>' + relativ(m.erstellt_am) + ' · ' + datum(m.erstellt_am, true) + '</small></div></div>';
+          '<div class="txt">' + (p ? '<a href="#/admin/partner/' + esc(p.id) + '">' + esc(m.text) + '</a>' : m.art === 'bewerbung' ? '<a href="#/admin/bewerber">' + esc(m.text) + '</a>' : esc(m.text)) + '<small>' + relativ(m.erstellt_am) + ' · ' + datum(m.erstellt_am, true) + '</small></div></div>';
       }).join('') : '<p class="ak-leer">Noch keine Meldungen.</p>') + '</section>');
     if (ungeleseneMeldungen()) {
       D.meldungenGelesen().then(function () {
@@ -2404,6 +2412,55 @@
         navZeichnen();
       }).catch(function () { /* egal */ });
     }
+  }
+
+  /* =======================================================================
+     BEWERBER – Bewerbungen aus dem Formular auf bewerben.html
+     ======================================================================= */
+  var BEW_STATUS = { neu: 'Neu', kontaktiert: 'Kontaktiert', eingeladen: 'Zum Gespräch eingeladen', eingestellt: 'Eingestellt', abgesagt: 'Abgesagt' };
+  var BEW_TAG = { neu: 'neu', kontaktiert: 'warn', eingeladen: 'termin', eingestellt: 'ok', abgesagt: '' };
+  var BEW = { filter: '' };
+  function bewNeu() { return istAdmin() && S.bewerber ? S.bewerber.filter(function (b) { return b.status === 'neu'; }).length : 0; }
+
+  function vBewerber() {
+    if (S.bewFehlt) {
+      return setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Bewerber</h1></div></div>' +
+        '<div class="ak-hinweis">Die Datenbank-Erweiterung <code>supabase/erweiterung-bewerber.sql</code> ist noch nicht eingespielt. ' +
+        'Einmal im SQL Editor ausführen, dann landen alle Bewerbungen von der Website automatisch hier.</div>');
+    }
+    var alle = S.bewerber || [];
+    var liste = alle.filter(function (b) { return !BEW.filter || b.status === BEW.filter; });
+    var zahl = function (st) { return alle.filter(function (b) { return b.status === st; }).length; };
+    setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Bewerber</h1>' +
+      '<p>Jede Bewerbung über das Formular auf der Website landet automatisch hier – ohne E-Mail, ohne WhatsApp.</p></div>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-aktion="bew-neu">' + ico('laden') + 'Aktualisieren</button></div>' +
+      '<section class="ak-karte"><div class="ak-karte-kopf"><h2>' + alle.length + (alle.length === 1 ? ' Bewerbung' : ' Bewerbungen') +
+      (zahl('neu') ? ' · <span class="accent">' + zahl('neu') + ' neu</span>' : '') + '</h2>' +
+      '<select class="select ak-abr-filter" data-bew-filter aria-label="Nach Status filtern"><option value="">Alle</option>' +
+      Object.keys(BEW_STATUS).map(function (k) {
+        return '<option value="' + k + '"' + (BEW.filter === k ? ' selected' : '') + '>' + BEW_STATUS[k] + ' (' + zahl(k) + ')</option>';
+      }).join('') + '</select></div>' +
+      (liste.length ? '<ul class="ak-abr-admin ak-bewerber">' + liste.map(function (b) {
+        var tel = String(b.telefon || '').replace(/[^0-9+]/g, '');
+        return '<li><div><strong>' + esc(b.vorname + ' ' + b.nachname) + '</strong> · ' + esc(b.position) +
+          ' <span class="ak-tag ' + (BEW_TAG[b.status] || '') + '">' + esc(BEW_STATUS[b.status] || b.status) + '</span>' +
+          '<small>' + esc(b.bundesland) + ' · Vertriebserfahrung: ' + esc(b.erfahrung) + ' · Führerschein: ' + esc(b.fuehrerschein) + '</small>' +
+          '<small>eingegangen ' + relativ(b.erstellt_am) + ' · ' + datum(b.erstellt_am, true) + '</small></div>' +
+          '<div class="ak-knoepfe">' +
+          '<a class="btn btn-ghost btn-sm" href="tel:' + esc(tel) + '">' + ico('telefon') + esc(b.telefon) + '</a>' +
+          '<a class="btn btn-ghost btn-sm" href="mailto:' + esc(b.email) + '">' + ico('brief') + esc(b.email) + '</a>' +
+          '<select class="select ak-bew-status" data-bew-status data-id="' + esc(b.id) + '" aria-label="Status von ' + esc(b.vorname) + '">' +
+          Object.keys(BEW_STATUS).map(function (k) { return '<option value="' + k + '"' + (b.status === k ? ' selected' : '') + '>' + BEW_STATUS[k] + '</option>'; }).join('') +
+          '</select>' +
+          '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="bew-loeschen" data-id="' + esc(b.id) + '">Löschen</button>' +
+          '</div></li>';
+      }).join('') + '</ul>'
+        : '<p class="ak-leer mt-16">' + (alle.length ? 'Keine Bewerbungen mit diesem Status.' : 'Noch keine Bewerbungen. Sobald jemand das Formular auf der Website abschickt, steht die Bewerbung hier.') + '</p>') +
+      '</section>');
+  }
+  async function bewerberNeuLaden() {
+    try { S.bewerber = await D.bewerber() || []; S.bewFehlt = false; }
+    catch (e) { S.bewFehlt = true; }
   }
 
   /* =======================================================================
@@ -4009,6 +4066,7 @@
         else if (p[1] === 'lektion') vLektionBearbeiten(p[2]);
         else if (p[1] === 'beitrag') vBeitragBearbeiten(p[2]);
         else if (p[1] === 'meldungen') vMeldungen();
+        else if (p[1] === 'bewerber') vBewerber();
         else if (p[1] === 'leitstand') vLeitstand();
         else if (p[1] === 'team') vTeam();
         else if (p[1] === 'leistung') vDashboard(p[2]);
@@ -4440,6 +4498,17 @@
     },
     'abr-oeffnen': function (el) { return abrAufrufen(el.getAttribute('data-id'), false); },
     'abr-laden': function (el) { return abrAufrufen(el.getAttribute('data-id'), true); },
+    'bew-neu': async function (el) {
+      el.disabled = true; await bewerberNeuLaden(); vBewerber(); navZeichnen();
+    },
+    'bew-loeschen': async function (el) {
+      var id = el.getAttribute('data-id');
+      var b = (S.bewerber || []).filter(function (x) { return x.id === id; })[0]; if (!b) return;
+      if (!confirm('Bewerbung von ' + b.vorname + ' ' + b.nachname + ' endgültig löschen?')) return;
+      await D.bewerberLoeschen(id);
+      S.bewerber = S.bewerber.filter(function (x) { return x.id !== id; });
+      toast('Bewerbung gelöscht.'); vBewerber(); navZeichnen();
+    },
     'abr-loeschen': async function (el) {
       var a = abrSuchen(el.getAttribute('data-id')); if (!a) return;
       if (!confirm('Abrechnung „' + abrTitel(a) + '“ löschen? Der Partner sieht sie dann nicht mehr.')) return;
@@ -4545,6 +4614,15 @@
     if (t) { tabelle[t] = e.target.value; tabelleZeichnen(); }
   });
   main.addEventListener('change', function (e) {
+    if (e.target.hasAttribute('data-bew-filter')) { BEW.filter = e.target.value; vBewerber(); return; }
+    if (e.target.hasAttribute('data-bew-status')) {
+      var bid = e.target.getAttribute('data-id'), st = e.target.value;
+      D.bewerberAendern(bid, { status: st }).then(function () {
+        (S.bewerber || []).forEach(function (b) { if (b.id === bid) b.status = st; });
+        toast('Status: ' + BEW_STATUS[st]); vBewerber(); navZeichnen();
+      }).catch(fehlerZeigen);
+      return;
+    }
     var t = e.target.getAttribute('data-tabelle');
     if (t) { tabelle[t] = e.target.value; tabelleZeichnen(); }
     if (e.target.getAttribute('data-aktion-change') === 'art') artFelder(e.target.value);

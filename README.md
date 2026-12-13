@@ -66,6 +66,22 @@ tools/
 
 ---
 
+## Bewerbungen landen in der Akademie
+
+Das Bewerbungsformular auf `bewerben.html` fragt in fünf Schritten ab (Position,
+Vertriebserfahrung, Führerschein, Bundesland, Kontaktdaten) und schreibt die Bewerbung
+direkt in die Supabase-Tabelle `bewerber`. Danach steht nur „Vielen Dank für deine
+Bewerbung!“ da – kein E-Mail- oder WhatsApp-Versand. Admins (Inhaber) sehen alle Bewerbungen
+in der Akademie unter **Bewerber** (`#/admin/bewerber`), können den Status setzen
+(neu, kontaktiert, zum Gespräch eingeladen, eingestellt, abgesagt) und Einträge löschen.
+Zu jeder neuen Bewerbung entsteht eine Meldung.
+
+**Einrichtung:** `supabase/erweiterung-bewerber.sql` einmal im SQL Editor ausführen.
+Die Website darf in der Tabelle nur anlegen, nicht lesen. Doppelt abgeschickte Bewerbungen
+(gleiche E-Mail oder Telefonnummer innerhalb von 10 Minuten) werden abgefangen.
+Solange die Tabelle fehlt oder Supabase nicht erreichbar ist, bekommt der Bewerber als
+Notlösung den Versand per E-Mail angeboten, damit keine Bewerbung verloren geht.
+
 ## Solvera Akademie (Schulungsbereich für Vertriebspartner)
 
 `akademie.html` ist ein geschützter Bereich, in dem neue Vertriebspartner ausgebildet

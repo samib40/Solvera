@@ -241,6 +241,66 @@
     window.location.href = ziel;
   }
 
+  /* ---------- Bewerbungen direkt in die Akademie ----------
+     Ist die Akademie (Supabase) eingerichtet, landet jede Bewerbung in der
+     Tabelle "bewerber" und erscheint beim Inhaber unter „Bewerber“.
+     Die Website darf dort nur anlegen, nicht lesen (supabase/erweiterung-bewerber.sql).
+     Danach steht nur noch der Dank da. Scheitert die Übertragung technisch,
+     bleibt als Notlösung der Versand per E-Mail, damit nichts verloren geht. */
+
+  function akademie() {
+    var a = CFG.akademie || {};
+    return a.supabaseUrl && a.supabaseKey ? a : null;
+  }
+
+  function bewerbungDanke(form) {
+    var kasten = document.createElement('div');
+    kasten.className = 'versand bew-danke';
+    kasten.setAttribute('role', 'status');
+    kasten.innerHTML =
+      '<span class="versand-haken">' + ICON_HAKEN + '</span>' +
+      '<h3>Vielen Dank für deine Bewerbung!</h3>' +
+      '<p class="muted">Wir melden uns innerhalb von 48 Stunden bei dir.</p>';
+    form.style.display = 'none';
+    form.parentNode.insertBefore(kasten, form.nextSibling);
+    if (window.solveraSpringeZu) window.solveraSpringeZu(kasten);
+    else kasten.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    form.dispatchEvent(new CustomEvent('solvera:bereit', { bubbles: true }));
+  }
+
+  function bewerbungAnAkademie(form, daten, ak) {
+    var knopf = form.querySelector('button[type="submit"]');
+    var alt   = knopf ? knopf.innerHTML : '';
+    if (knopf) { knopf.disabled = true; knopf.innerHTML = '<span class="spinner"></span> Wird gesendet …'; }
+    meldungWeg(form);
+    var zurueck = function () { if (knopf) { knopf.disabled = false; knopf.innerHTML = alt; } };
+
+    var zeile = {
+      position: daten.position, erfahrung: daten.erfahrung, fuehrerschein: daten.fuehrerschein,
+      bundesland: daten.standort, vorname: daten.vorname, nachname: daten.nachname,
+      telefon: daten.telefon, email: daten.email, einwilligung: daten.einwilligung === 'Ja'
+    };
+    fetch(ak.supabaseUrl.replace(/\/+$/, '') + '/rest/v1/bewerber', {
+      method: 'POST',
+      headers: {
+        apikey: ak.supabaseKey, Authorization: 'Bearer ' + ak.supabaseKey,
+        'Content-Type': 'application/json', Prefer: 'return=minimal'
+      },
+      body: JSON.stringify(zeile)
+    })
+      .then(function (res) {
+        if (res.ok) { bewerbungDanke(form); return; }
+        return res.json().catch(function () { return {}; }).then(function (d) {
+          var msg = (d && d.message) || '';
+          // Schon einmal abgeschickt: für den Bewerber ist alles erledigt
+          if (/bereits eingegangen/.test(msg)) { bewerbungDanke(form); return; }
+          if (/sehr viele Bewerbungen/.test(msg)) { zurueck(); meldung(form, msg, 'err'); return; }
+          throw new Error(msg || ('HTTP ' + res.status));
+        });
+      })
+      .catch(function () { zurueck(); selbstVersand(form, 'bewerbung', daten); });
+  }
+
   /* ---------- Stufe 1: Versand an eine hinterlegte Adresse ---------- */
 
   function absenden(form) {
@@ -255,6 +315,9 @@
 
     // Kein Ziel hinterlegt oder die Seite läuft gar nicht über einen Server:
     // dann übernimmt der Besucher den Versand.
+    var ak = art === 'bewerbung' ? akademie() : null;
+    if (ak) { bewerbungAnAkademie(form, daten, ak); return; }
+
     var ueberServer = location.protocol === 'http:' || location.protocol === 'https:';
     if (!ziel || !ueberServer) { selbstVersand(form, art, daten); return; }
 
