@@ -1515,3 +1515,11 @@ input[type="range"]::-moz-range-thumb {
 }
 .wappen-bild img { position: relative; width: 100%; max-width: 560px; height: auto; }
 :root[data-theme="dark"] .wappen-bild img { filter: drop-shadow(0 10px 28px rgba(0, 0, 0, .45)); }
+
+/* Nur-Bewerbung (bewerbung.html): Fragen sofort sichtbar, ohne Menü */
+.nur-bewerbung .header .wrap { justify-content: space-between; }
+.nur-bewerbung-main { padding: clamp(96px, 12vw, 128px) 0 40px; min-height: 100vh; }
+.nur-bewerbung-titel { font-size: clamp(1.45rem, 4.4vw, 2.1rem); text-align: center; letter-spacing: -.02em; }
+.nur-bewerbung-sub { text-align: center; color: var(--txt-2); font-size: .95rem; margin: 8px 0 22px; }
+.nur-bewerbung-fuss { text-align: center; font-size: .82rem; color: var(--txt-3); margin-top: 26px; }
+.nur-bewerbung-fuss a { color: inherit; }
