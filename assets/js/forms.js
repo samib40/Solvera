@@ -157,6 +157,7 @@
   var ICON_HAKEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 
   function selbstVersand(form, art, daten) {
+    var du    = art === 'bewerbung';   // Bewerber werden geduzt
     var text  = nachricht(art, daten);
     var titel = (BETREFF[art] || 'Anfrage über die Website');
     var name  = daten.vorname ? (daten.vorname + ' ' + (daten.nachname || '')).trim()
@@ -177,7 +178,8 @@
         '<span class="versand-haken">' + ICON_HAKEN + '</span>' +
         '<div>' +
           '<h3>Fast geschafft</h3>' +
-          '<p class="muted">Ihre Angaben sind zusammengestellt. Ein Klick, und sie sind bei uns.</p>' +
+          '<p class="muted">' + (du ? 'Deine Angaben sind zusammengestellt. Ein Klick, und sie sind bei uns.'
+                                     : 'Ihre Angaben sind zusammengestellt. Ein Klick, und sie sind bei uns.') + '</p>' +
         '</div>' +
       '</div>' +
       '<div class="versand-wege">' +
@@ -187,7 +189,7 @@
       '</div>' +
       '<details class="versand-details">' +
         '<summary>Es öffnet sich nichts? Angaben kopieren</summary>' +
-        '<p class="tiny muted mt-16">Senden Sie den folgenden Text an <strong>' + empfaenger() + '</strong>:</p>' +
+        '<p class="tiny muted mt-16">' + (du ? 'Schick den folgenden Text an' : 'Senden Sie den folgenden Text an') + ' <strong>' + empfaenger() + '</strong>:</p>' +
         '<pre class="versand-text" tabindex="0"></pre>' +
         '<button type="button" class="btn btn-outline btn-full mt-16" data-kopieren>' + ICON_KOP + ' In die Zwischenablage kopieren</button>' +
         '<span class="tiny" data-kopie-hinweis aria-live="polite"></span>' +
@@ -296,7 +298,9 @@
       if (falle && falle.value) { gehZu(dankeseite(form.getAttribute('data-form') || 'lead')); return; }
 
       if (!pruefe(form)) {
-        meldung(form, 'Bitte prüfen Sie die rot markierten Felder.', 'err');
+        meldung(form, form.getAttribute('data-form') === 'bewerbung'
+          ? 'Bitte prüf die rot markierten Felder.'
+          : 'Bitte prüfen Sie die rot markierten Felder.', 'err');
         return;
       }
 
