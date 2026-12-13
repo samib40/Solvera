@@ -1536,13 +1536,14 @@ html.intro-laeuft .intro {
 }
 html.intro-laeuft body { overflow: hidden; }
 .intro.ist-weg { transform: translateY(-100%); visibility: hidden; pointer-events: none; }
-.intro-inhalt { display: flex; flex-direction: column; align-items: center; transition: transform 1s cubic-bezier(.7, 0, .25, 1); }
+.intro-inhalt { width: min(86vw, 520px); display: flex; flex-direction: column; align-items: center; transition: transform 1s cubic-bezier(.7, 0, .25, 1); }
 .intro.ist-weg .intro-inhalt { transform: translateY(-14vh); }
 
 /* Pfeil: Winkel und Strecke, entlang derer die Spitze davonschießt */
-.intro { --winkel: -43deg; --weit: 150vmax; --wx: calc(var(--weit) * .731); --wy: calc(var(--weit) * -.682); }
+.intro { --winkel: -45deg; --weit: 150vmax; --wx: calc(var(--weit) * .707); --wy: calc(var(--weit) * -.707); }
 
-.intro-logo { position: relative; width: min(46vw, 230px); aspect-ratio: 660 / 910; }
+/* Größenverhältnisse wie im Original-Logo: S = 34 % der Schriftbreite */
+.intro-logo { position: relative; width: 34%; aspect-ratio: 1100 / 1530; }
 .intro-logo::before {
   content: ""; position: absolute; inset: -30% -40%;
   background: radial-gradient(ellipse at center, rgba(222, 180, 92, .3), transparent 62%);
@@ -1557,11 +1558,11 @@ html.intro-laeuft body { overflow: hidden; }
 .intro-splitter img, .intro-spitze { display: block; width: 100%; height: 100%; user-select: none; }
 .intro-spitze {
   position: absolute; inset: 0; z-index: 3; opacity: 0;
-  transform: translate(-46px, 44px);
+  transform: translate(-30px, 30px);
   filter: drop-shadow(0 0 0 rgba(255, 230, 170, 0));
 }
 .intro-strahl {
-  position: absolute; z-index: 2; left: 95.2%; top: 36.7%;
+  position: absolute; z-index: 2; left: 97.5%; top: 40%;
   width: var(--weit); height: 3px; margin-top: -1.5px;
   transform-origin: 0 50%; transform: rotate(var(--winkel)) scaleX(0);
   background: linear-gradient(90deg, rgba(240, 211, 140, 0) 0%, rgba(240, 211, 140, .55) 55%, #fff6dc 100%);
@@ -1576,14 +1577,9 @@ html.intro-laeuft body { overflow: hidden; }
           mask: url("../img/logo-s-gold.svg") center / contain no-repeat;
   mix-blend-mode: screen;
 }
-.intro-wort, .intro-text {
-  text-transform: uppercase; text-align: center;
-  background: linear-gradient(100deg, #b8862e, #f0d38c 45%, #c4943a 70%, #e2bd6c);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  opacity: 0; transform: translateY(10px);
-}
-.intro-wort { margin-top: clamp(22px, 5vw, 30px); font-size: clamp(1.7rem, 8vw, 2.6rem); font-weight: 500; letter-spacing: .42em; margin-right: -.42em; }
-.intro-text { margin-top: 10px; font-size: clamp(.8rem, 3vw, 1rem); font-weight: 600; letter-spacing: 1.1em; margin-right: -1.1em; }
+.intro-wort, .intro-text { display: block; width: 100%; height: auto; opacity: 0; user-select: none; }
+.intro-wort { margin-top: 4.6%; transform: translateY(10px); filter: blur(4px); }
+.intro-text { margin-top: 3.4%; transform: translateY(8px); }
 .intro-ueberspringen {
   position: absolute; right: 18px; bottom: max(20px, env(safe-area-inset-bottom));
   padding: 9px 15px; border-radius: 999px;
@@ -1612,8 +1608,8 @@ html.intro-laeuft body { overflow: hidden; }
 @keyframes intro-strahl { from { transform: rotate(var(--winkel)) scaleX(0); } to { transform: rotate(var(--winkel)) scaleX(1); } }
 @keyframes intro-ein { to { opacity: 1; } }
 @keyframes intro-glanz { 0% { opacity: 1; background-position: 160% 0; } 100% { opacity: 1; background-position: -60% 0; } }
-@keyframes intro-wort { from { opacity: 0; transform: translateY(10px); letter-spacing: .7em; } to { opacity: 1; transform: none; letter-spacing: .42em; } }
-@keyframes intro-text { from { opacity: 0; transform: translateY(8px); letter-spacing: 1.6em; } to { opacity: 1; transform: none; letter-spacing: 1.1em; } }
+@keyframes intro-wort { from { opacity: 0; transform: translateY(10px) scale(1.04); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes intro-text { from { opacity: 0; transform: translateY(8px); clip-path: inset(0 50% 0 50%); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
 
 /* Nach dem Intro gleitet die Bewerbung herein */
 .intro-fertig .nur-bewerbung-main { animation: intro-nachkommen 1s cubic-bezier(.2, .7, .2, 1) both; }
