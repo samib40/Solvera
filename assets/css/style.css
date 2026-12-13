@@ -1523,3 +1523,77 @@ input[type="range"]::-moz-range-thumb {
 .nur-bewerbung-sub { text-align: center; color: var(--txt-2); font-size: .95rem; margin: 8px 0 22px; }
 .nur-bewerbung-fuss { text-align: center; font-size: .82rem; color: var(--txt-3); margin-top: 26px; }
 .nur-bewerbung-fuss a { color: inherit; }
+
+/* Intro vor der Bewerbung: Splitter fliegen zum Wappen zusammen (intro.js) */
+.intro { display: none; }
+html.intro-laeuft .intro {
+  position: fixed; inset: 0; z-index: 9999;
+  display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(ellipse 70% 55% at 50% 44%, #1d1810 0%, #0c0b0a 60%, #050505 100%);
+  perspective: 900px;
+  transition: opacity .85s ease, visibility .85s;
+}
+html.intro-laeuft body { overflow: hidden; }
+.intro.ist-weg { opacity: 0; visibility: hidden; pointer-events: none; }
+.intro-inhalt { display: flex; flex-direction: column; align-items: center; gap: clamp(14px, 3vw, 22px); transition: transform .9s ease; }
+.intro.ist-weg .intro-inhalt { transform: scale(1.06); }
+.intro-wappen { position: relative; width: min(80vw, 460px); aspect-ratio: 886 / 709; }
+.intro-wappen::before {
+  content: ""; position: absolute; inset: -18% -12%;
+  background: radial-gradient(ellipse at center, rgba(222, 180, 92, .28), transparent 62%);
+  opacity: 0;
+}
+.intro-splitter {
+  position: absolute; inset: 0; opacity: 0;
+  transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--dreh)) rotateY(var(--kipp)) scale(.72);
+  filter: blur(2.5px) brightness(1.7);
+  will-change: transform, opacity, filter;
+}
+.intro-splitter img { display: block; width: 100%; height: 100%; user-select: none; }
+.intro-glanz {
+  position: absolute; inset: 0; z-index: 2; opacity: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 244, 214, .95) 50%, transparent 62%) no-repeat;
+  background-size: 260% 100%; background-position: 160% 0;
+  -webkit-mask: url("../img/wappen-panther-dunkel.svg") center / contain no-repeat;
+          mask: url("../img/wappen-panther-dunkel.svg") center / contain no-repeat;
+  mix-blend-mode: screen;
+}
+.intro-text {
+  font-size: clamp(.95rem, 3.4vw, 1.25rem); font-weight: 600; text-transform: uppercase;
+  letter-spacing: 1.1em; margin-right: -1.1em;          /* Sperrung mittig halten */
+  background: linear-gradient(100deg, #b8862e, #f0d38c 45%, #c4943a 70%, #e2bd6c);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  opacity: 0; transform: translateY(8px);
+}
+.intro-ueberspringen {
+  position: absolute; right: 18px; bottom: max(20px, env(safe-area-inset-bottom));
+  padding: 9px 15px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .04);
+  color: rgba(255, 255, 255, .72); font-size: .66rem; font-weight: 600; letter-spacing: .22em; text-transform: uppercase;
+  cursor: pointer;
+}
+.intro-ueberspringen:hover { color: #fff; border-color: rgba(255, 255, 255, .34); }
+
+.intro.laeuft .intro-splitter { animation: intro-splitter 1.6s cubic-bezier(.16, .84, .3, 1) var(--verz) forwards; }
+.intro.laeuft .intro-wappen::before { animation: intro-ein 1.2s ease 2.1s forwards; }
+.intro.laeuft .intro-glanz { animation: intro-glanz 1.2s ease-in-out 2.55s forwards; }
+.intro.laeuft .intro-text { animation: intro-text 1s cubic-bezier(.2, .7, .2, 1) 3.05s forwards; }
+
+@keyframes intro-splitter {
+  0%   { opacity: 0; }
+  20%  { opacity: 1; }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+@keyframes intro-ein { to { opacity: 1; } }
+@keyframes intro-glanz {
+  0%   { opacity: 1; background-position: 160% 0; }
+  100% { opacity: 1; background-position: -60% 0; }
+}
+@keyframes intro-text {
+  from { opacity: 0; transform: translateY(8px); letter-spacing: 1.6em; }
+  to   { opacity: 1; transform: none; letter-spacing: 1.1em; }
+}
+
+/* Nach dem Intro gleitet die Bewerbung herein */
+.intro-fertig .nur-bewerbung-main { animation: fadeUp .7s ease both; }
+
