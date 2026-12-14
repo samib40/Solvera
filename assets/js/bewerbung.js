@@ -19,6 +19,7 @@
   var stepMax  = document.getElementById('bew-step-max');
   var card     = document.getElementById('bew-card');
   var current  = 1;
+  var ersteAntwort = false;
   var erreicht = 1;
   var ruhig    = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -67,6 +68,7 @@
       btn.classList.add('is-selected');
       btn.setAttribute('aria-pressed', 'true');
       if (feld) feld.value = btn.getAttribute('data-value');
+      if (!ersteAntwort) { ersteAntwort = true; document.dispatchEvent(new CustomEvent('solvera:erste-antwort')); }
 
       var step = btn.closest('.calc-step');
       var weiter = step.querySelector('[data-bew-next]');

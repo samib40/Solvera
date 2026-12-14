@@ -258,7 +258,11 @@
     kasten.className = 'versand bew-danke';
     kasten.setAttribute('role', 'status');
     kasten.innerHTML =
-      '<span class="versand-haken">' + ICON_HAKEN + '</span>' +
+      '<svg class="bew-haken" viewBox="0 0 64 64" aria-hidden="true">' +
+        '<defs><linearGradient id="bew-gold" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#c9934f"/><stop offset=".5" stop-color="#8f6430"/><stop offset="1" stop-color="#d6a865"/>' +
+        '</linearGradient></defs>' +
+        '<circle cx="32" cy="32" r="29" pathLength="1"/><path d="M19 33.5l8.5 8.5L45.5 23" pathLength="1"/></svg>' +
       '<h3>Vielen Dank für deine Bewerbung!</h3>' +
       '<p class="muted">Wir melden uns innerhalb von 48 Stunden bei dir.</p>';
     form.style.display = 'none';

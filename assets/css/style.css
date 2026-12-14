@@ -1637,3 +1637,58 @@ html.intro-laeuft body { overflow: hidden; }
 .intro-fertig .nur-bewerbung-main { animation: intro-nachkommen 1s cubic-bezier(.2, .7, .2, 1) both; }
 @keyframes intro-nachkommen { from { opacity: 0; transform: translateY(60px); } to { opacity: 1; transform: none; } }
 
+/* ---------- Bewerbung im Gold-Stil des Intros ---------- */
+/* Ausgegrauter „Weiter“ wirkt kaputt: in Auswahlschritten ausblenden, solange
+   nichts gewählt ist – ein Tipp auf eine Antwort führt ohnehin weiter. */
+.calc-nav [data-bew-next][disabled] { display: none; }
+
+.nur-bewerbung-s { display: block; width: 30px; height: auto; margin: 0 auto 12px; }
+.nur-bewerbung-titel {
+  background: linear-gradient(100deg, #8f6430, #c9934f 35%, #7f5a2c 60%, #b98443);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.nur-bewerbung .calc { border-color: rgba(176, 128, 72, .32); }
+.nur-bewerbung .opt {
+  border-color: rgba(176, 128, 72, .34);
+  background: linear-gradient(180deg, #fffdf9 0%, #fbf4ea 100%);
+  color: #3a2a14;
+}
+.nur-bewerbung .opt:hover { border-color: rgba(176, 128, 72, .7); background: linear-gradient(180deg, #fffaf2 0%, #f7ebda 100%); }
+.nur-bewerbung .opt.is-selected {
+  border-color: transparent; color: #fff;
+  background: linear-gradient(135deg, #c9934f 0%, #8f6430 100%);
+  box-shadow: 0 8px 22px -10px rgba(143, 100, 48, .7);
+}
+:root[data-theme="dark"] .nur-bewerbung .opt { background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .02)); color: var(--txt); }
+:root[data-theme="dark"] .nur-bewerbung .opt.is-selected { color: #1a1208; background: linear-gradient(135deg, #e7bd7f 0%, #b08048 100%); }
+
+/* Schmaler Cookie-Hinweis (Bewerbungsseite) */
+.consent-bar.kompakt .consent-bar-inner { padding: 10px 16px; gap: 12px; flex-wrap: nowrap; }
+.consent-bar-kurz { flex: 1; font-size: .8rem; line-height: 1.4; color: var(--txt-2); }
+.consent-bar-kurz a { color: var(--brass-text); text-decoration: underline; text-underline-offset: 2px; }
+.consent-bar.kompakt .consent-bar-btns { width: auto; }
+.consent-bar.kompakt .btn { padding: 8px 12px; font-size: .78rem; }
+@media (max-width: 480px) {
+  .consent-bar.kompakt .consent-bar-inner { flex-wrap: wrap; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .consent-bar.kompakt .consent-bar-btns { width: 100%; }
+}
+
+/* Dank: goldener Kreis und Häkchen zeichnen sich */
+.bew-haken { display: block; width: 64px; height: 64px; margin: 0 auto 18px; overflow: visible; }
+.bew-haken circle, .bew-haken path {
+  fill: none; stroke: url(#bew-gold); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1 1; stroke-dashoffset: 1;
+}
+.bew-haken circle { animation: i-linie .8s cubic-bezier(.45, 0, .2, 1) .1s forwards; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.bew-haken path   { stroke-width: 4; animation: i-linie .45s cubic-bezier(.3, 0, .2, 1) .75s forwards; }
+.bew-danke h3 {
+  background: linear-gradient(100deg, #8f6430, #c9934f 40%, #7f5a2c 70%, #b98443);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  opacity: 0; animation: i-steigen .6s ease 1s forwards; transform: translateY(8px);
+}
+.bew-danke p { opacity: 0; animation: i-steigen .6s ease 1.15s forwards; transform: translateY(8px); }
+@media (prefers-reduced-motion: reduce) {
+  .bew-haken circle, .bew-haken path { stroke-dashoffset: 0; animation: none; }
+  .bew-danke h3, .bew-danke p { opacity: 1; transform: none; animation: none; }
+}
+
