@@ -102,13 +102,21 @@
   });
 
   /* ---------- Banner ---------- */
-  function banner() {
+  function banner(kompakt) {
     var el = document.createElement('div');
-    el.className = 'consent-bar';
+    el.className = 'consent-bar' + (kompakt ? ' kompakt' : '');
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-live', 'polite');
     el.setAttribute('aria-label', 'Hinweis zu Cookies');
-    el.innerHTML =
+    el.innerHTML = kompakt ?
+      '<div class="consent-bar-inner">' +
+        '<p class="consent-bar-kurz">Wir nutzen Analyse-Cookies nur mit deiner Einwilligung. ' +
+        '<a href="datenschutz.html">Mehr dazu</a></p>' +
+        '<div class="consent-bar-btns">' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-consent="nein">Nur notwendige</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-consent="ja">Akzeptieren</button>' +
+        '</div>' +
+      '</div>' :
       '<div class="consent-bar-inner">' +
         '<div class="consent-bar-txt">' +
           '<strong>Wir verwenden Cookies</strong>' +
@@ -140,7 +148,12 @@
   if (!hatDienste) return;              // keine Tracking-ID hinterlegt -> kein Banner
 
   var stand = lesen();
-  if (stand === null) {
+  // Reine Bewerbungsseite: erst nach der ersten Antwort fragen, und schmal –
+  // damit nach dem Intro nichts die Fragen verdeckt
+  var nurBewerbung = document.body && document.body.classList.contains('nur-bewerbung');
+  if (stand === null && nurBewerbung) {
+    document.addEventListener('solvera:erste-antwort', function () { banner(true); }, { once: true });
+  } else if (stand === null) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', banner);
     } else {
