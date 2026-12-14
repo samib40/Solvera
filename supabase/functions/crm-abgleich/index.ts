@@ -1173,6 +1173,13 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'uebertragen_ausfuehren', tag, uebertragen: z('ok'), schon: z('schon'), fehler: z('fehler'), ergebnisse });
     }
 
+    if (body.modus === 'berater_nutzer') {
+      // nur lesen: Namen der im CRM zuweisbaren Nutzer
+      const ru = await fetch(`${CRM}/api/appointments/assignable-users/`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const nutzer = listeAus(await ru.json().catch(() => null));
+      return antwort({ ok: true, modus: 'berater_nutzer', namen: nutzer.map((u: any) => `${u.first_name || ''} ${u.last_name || ''}`.trim()).filter(Boolean) });
+    }
+
     if (body.modus === 'berater_wechseln') {
       // Termine einem anderen Berater geben (z. B. bei Krankheit): PATCH /appointments/{id}/update/ mit assigned_to_id
       const kopf = { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' };
