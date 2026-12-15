@@ -1202,6 +1202,25 @@ Deno.serve(async (req) => {
       return antwort({ ok: true, modus: 'berater_wechseln', berater: body.berater, geaendert: ok, fehler: ergebnisse.length - ok, ergebnisse });
     }
 
+    if (body.modus === 'bestaetigung_erneut') {
+      // Bestätigung für ausgewählte Termine (erneut) senden, z. B. nach Beraterwechsel. Nur auf ausdrücklichen Auftrag.
+      const ids = [...new Set((Array.isArray(body.termin_ids) ? body.termin_ids : []).map((x: any) => parseInt(x, 10)).filter((x: number) => x > 0))].slice(0, 40);
+      if (!ids.length) return antwort({ ok: false, meldung: 'Termine fehlen.' }, 400);
+      const ergebnisse: any[] = [];
+      for (const id of ids) {
+        try {
+          const r = await fetch(`${CRM}/api/appointments/${id}/send-confirmation/`, { method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' }, body: '{}' });
+          const j = await r.json().catch(() => null);
+          ergebnisse.push({ id, ok: r.ok, meldung: r.ok ? '' : String(j?.message || j?.detail || 'Status ' + r.status).slice(0, 160) });
+        } catch (e) { ergebnisse.push({ id, ok: false, meldung: String((e as Error).message).slice(0, 160) }); }
+        await new Promise((ok) => setTimeout(ok, 400));
+      }
+      const ok = ergebnisse.filter((e) => e.ok).length;
+      console.log('bestaetigung_erneut', { ok, fehler: ergebnisse.length - ok });
+      return antwort({ ok: true, modus: 'bestaetigung_erneut', gesendet: ok, fehler: ergebnisse.length - ok, ergebnisse });
+    }
+
     if (body.modus === 'bestaetigung_nachholen') {
       // alle kommenden Termine ohne Bestätigung; senden nur mit "senden": true
       const jetzt = Date.now();
