@@ -2420,7 +2420,7 @@
   var BEW_STATUS = { neu: 'Neu', kontaktiert: 'Kontaktiert', eingeladen: 'Zum Gespräch eingeladen', eingestellt: 'Eingestellt', abgesagt: 'Abgesagt' };
   var BEW_TAG = { neu: 'neu', kontaktiert: 'warn', eingeladen: 'termin', eingestellt: 'ok', abgesagt: '' };
   var BEW = { filter: '' };
-  function bewNeu() { return istAdmin() && S.bewerber ? S.bewerber.filter(function (b) { return b.status === 'neu'; }).length : 0; }
+  function bewNeu() { return istAdmin() && S.bewerber ? S.bewerber.filter(function (b) { return b.status === 'neu' && !b.geloescht_am; }).length : 0; }
 
   function vBewerber() {
     if (S.bewFehlt) {
@@ -2428,8 +2428,10 @@
         '<div class="ak-hinweis">Die Datenbank-Erweiterung <code>supabase/erweiterung-bewerber.sql</code> ist noch nicht eingespielt. ' +
         'Einmal im SQL Editor ausführen, dann landen alle Bewerbungen von der Website automatisch hier.</div>');
     }
-    var alle = S.bewerber || [];
-    var liste = alle.filter(function (b) { return !BEW.filter || b.status === BEW.filter; });
+    var korb = (S.bewerber || []).filter(function (b) { return b.geloescht_am; });
+    var alle = (S.bewerber || []).filter(function (b) { return !b.geloescht_am; });
+    var imKorb = BEW.filter === 'papierkorb';
+    var liste = imKorb ? korb : alle.filter(function (b) { return !BEW.filter || b.status === BEW.filter; });
     var zahl = function (st) { return alle.filter(function (b) { return b.status === st; }).length; };
     setzen('<div class="ak-kopf"><div><span class="eyebrow">Admin</span><h1>Bewerber</h1>' +
       '<p>Jede Bewerbung über das Formular auf der Website landet automatisch hier – ohne E-Mail, ohne WhatsApp.</p></div>' +
@@ -2439,23 +2441,28 @@
       '<select class="select ak-abr-filter" data-bew-filter aria-label="Nach Status filtern"><option value="">Alle</option>' +
       Object.keys(BEW_STATUS).map(function (k) {
         return '<option value="' + k + '"' + (BEW.filter === k ? ' selected' : '') + '>' + BEW_STATUS[k] + ' (' + zahl(k) + ')</option>';
-      }).join('') + '</select></div>' +
-      (liste.length ? '<ul class="ak-abr-admin ak-bewerber">' + liste.map(function (b) {
+      }).join('') + '<option value="papierkorb"' + (imKorb ? ' selected' : '') + '>Papierkorb (' + korb.length + ')</option></select></div>' +
+      (imKorb ? '<p class="tiny mt-8">Gelöschte Bewerbungen bleiben hier, bis Sie sie wiederherstellen oder endgültig löschen.</p>' : '') +
+      (liste.length ? '<ul class="ak-abr-admin ak-bewerber' + (imKorb ? ' ak-bew-korb' : '') + '">' + liste.map(function (b) {
         var tel = String(b.telefon || '').replace(/[^0-9+]/g, '');
         return '<li><div><strong>' + esc(b.vorname + ' ' + b.nachname) + '</strong> · ' + esc(b.position) +
           ' <span class="ak-tag ' + (BEW_TAG[b.status] || '') + '">' + esc(BEW_STATUS[b.status] || b.status) + '</span>' +
           '<small>' + esc(b.bundesland) + ' · Vertriebserfahrung: ' + esc(b.erfahrung) + ' · Führerschein: ' + esc(b.fuehrerschein) + '</small>' +
-          '<small>eingegangen ' + relativ(b.erstellt_am) + ' · ' + datum(b.erstellt_am, true) + '</small></div>' +
+          '<small>eingegangen ' + relativ(b.erstellt_am) + ' · ' + datum(b.erstellt_am, true) +
+          (b.geloescht_am ? ' · in den Papierkorb gelegt ' + relativ(b.geloescht_am) : '') + '</small></div>' +
           '<div class="ak-knoepfe">' +
-          '<a class="btn btn-ghost btn-sm" href="tel:' + esc(tel) + '">' + ico('telefon') + esc(b.telefon) + '</a>' +
+          (imKorb
+            ? '<button class="btn btn-primary btn-sm" type="button" data-aktion="bew-zurueck" data-id="' + esc(b.id) + '">Wiederherstellen</button>' +
+              '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="bew-endgueltig" data-id="' + esc(b.id) + '">Endgültig löschen</button>'
+            : '<a class="btn btn-ghost btn-sm" href="tel:' + esc(tel) + '">' + ico('telefon') + esc(b.telefon) + '</a>' +
           '<a class="btn btn-ghost btn-sm" href="mailto:' + esc(b.email) + '">' + ico('brief') + esc(b.email) + '</a>' +
           '<select class="select ak-bew-status" data-bew-status data-id="' + esc(b.id) + '" aria-label="Status von ' + esc(b.vorname) + '">' +
           Object.keys(BEW_STATUS).map(function (k) { return '<option value="' + k + '"' + (b.status === k ? ' selected' : '') + '>' + BEW_STATUS[k] + '</option>'; }).join('') +
           '</select>' +
-          '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="bew-loeschen" data-id="' + esc(b.id) + '">Löschen</button>' +
+          '<button class="btn btn-ghost btn-sm ak-gefahr" type="button" data-aktion="bew-loeschen" data-id="' + esc(b.id) + '">In den Papierkorb</button>') +
           '</div></li>';
       }).join('') + '</ul>'
-        : '<p class="ak-leer mt-16">' + (alle.length ? 'Keine Bewerbungen mit diesem Status.' : 'Noch keine Bewerbungen. Sobald jemand das Formular auf der Website abschickt, steht die Bewerbung hier.') + '</p>') +
+        : '<p class="ak-leer mt-16">' + (imKorb ? 'Der Papierkorb ist leer.' : alle.length ? 'Keine Bewerbungen mit diesem Status.' : 'Noch keine Bewerbungen. Sobald jemand das Formular auf der Website abschickt, steht die Bewerbung hier.') + '</p>') +
       '</section>');
   }
   async function bewerberNeuLaden() {
@@ -4504,10 +4511,27 @@
     'bew-loeschen': async function (el) {
       var id = el.getAttribute('data-id');
       var b = (S.bewerber || []).filter(function (x) { return x.id === id; })[0]; if (!b) return;
-      if (!confirm('Bewerbung von ' + b.vorname + ' ' + b.nachname + ' endgültig löschen?')) return;
-      await D.bewerberLoeschen(id);
+      el.disabled = true;
+      try { await D.bewerberLoeschen(id); } catch (e) { el.disabled = false; return toast(e.message, true); }
+      b.geloescht_am = new Date().toISOString();
+      toast(b.vorname + ' ' + b.nachname + ' liegt im Papierkorb – dort können Sie die Bewerbung wiederherstellen.'); vBewerber(); navZeichnen();
+    },
+    'bew-zurueck': async function (el) {
+      var id = el.getAttribute('data-id');
+      var b = (S.bewerber || []).filter(function (x) { return x.id === id; })[0]; if (!b) return;
+      el.disabled = true;
+      try { await D.bewerberWiederherstellen(id); } catch (e) { el.disabled = false; return toast(e.message, true); }
+      b.geloescht_am = null;
+      toast(b.vorname + ' ' + b.nachname + ' ist wiederhergestellt.'); vBewerber(); navZeichnen();
+    },
+    'bew-endgueltig': async function (el) {
+      var id = el.getAttribute('data-id');
+      var b = (S.bewerber || []).filter(function (x) { return x.id === id; })[0]; if (!b) return;
+      if (!confirm('Bewerbung von ' + b.vorname + ' ' + b.nachname + ' endgültig löschen? Das lässt sich nicht rückgängig machen.')) return;
+      el.disabled = true;
+      try { await D.bewerberEndgueltig(id); } catch (e) { el.disabled = false; return toast(e.message, true); }
       S.bewerber = S.bewerber.filter(function (x) { return x.id !== id; });
-      toast('Bewerbung gelöscht.'); vBewerber(); navZeichnen();
+      toast('Bewerbung endgültig gelöscht.'); vBewerber(); navZeichnen();
     },
     'abr-loeschen': async function (el) {
       var a = abrSuchen(el.getAttribute('data-id')); if (!a) return;

@@ -23,6 +23,8 @@ create table if not exists public.bewerber (
   erstellt_am   timestamptz not null default now()
 );
 create index if not exists bewerber_erstellt on public.bewerber (erstellt_am desc);
+-- Papierkorb: „Löschen“ in der Akademie setzt nur geloescht_am; endgültig gelöscht wird erst aus dem Papierkorb
+alter table public.bewerber add column if not exists geloescht_am timestamptz;
 
 alter table public.bewerber enable row level security;
 
@@ -55,6 +57,7 @@ begin
   end if;
   new.status := 'neu';
   new.notiz  := '';
+  new.geloescht_am := null;
   new.erstellt_am := now();
   return new;
 end $$;

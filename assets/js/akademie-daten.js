@@ -323,7 +323,14 @@
       bewerberAendern: function (id, felder) {
         return db('bewerber?id=eq.' + encodeURIComponent(id), { methode: 'PATCH', daten: felder, kopf: hinterlegen() });
       },
-      bewerberLoeschen: function (id) { return db('bewerber?id=eq.' + encodeURIComponent(id), { methode: 'DELETE' }); },
+      // „Löschen“ legt in den Papierkorb (geloescht_am); endgültig nur aus dem Papierkorb
+      bewerberLoeschen: function (id) {
+        return db('bewerber?id=eq.' + encodeURIComponent(id), { methode: 'PATCH', daten: { geloescht_am: new Date().toISOString() }, kopf: hinterlegen() });
+      },
+      bewerberWiederherstellen: function (id) {
+        return db('bewerber?id=eq.' + encodeURIComponent(id), { methode: 'PATCH', daten: { geloescht_am: null }, kopf: hinterlegen() });
+      },
+      bewerberEndgueltig: function (id) { return db('bewerber?id=eq.' + encodeURIComponent(id) + '&geloescht_am=not.is.null', { methode: 'DELETE' }); },
 
       /* ---- Provisionsabrechnungen (privater Bucket "abrechnungen", Ordner je Partner) ---- */
       abrechnungen: function () { return db('abrechnungen?select=*&order=erstellt_am.desc'); },
@@ -1057,7 +1064,15 @@
       },
       bewerberLoeschen: async function (id) {
         mussAdmin(); var s = laden();
-        s.bewerber = (s.bewerber || []).filter(function (x) { return x.id !== id; }); sichern();
+        (s.bewerber || []).forEach(function (x) { if (x.id === id) x.geloescht_am = new Date().toISOString(); }); sichern();
+      },
+      bewerberWiederherstellen: async function (id) {
+        mussAdmin(); var s = laden();
+        (s.bewerber || []).forEach(function (x) { if (x.id === id) x.geloescht_am = null; }); sichern();
+      },
+      bewerberEndgueltig: async function (id) {
+        mussAdmin(); var s = laden();
+        s.bewerber = (s.bewerber || []).filter(function (x) { return x.id !== id || !x.geloescht_am; }); sichern();
       },
 
       /* Abrechnungen im Demo-Modus: Dateien im IndexedDB-Speicher dieses Browsers */
